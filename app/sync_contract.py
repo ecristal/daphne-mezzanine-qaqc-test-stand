@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from .qc_contract import QcResolution, QcReviewed, QcStarted, QcState, QcSweep, QcWarm
+
 
 SiteCode = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9-]{0,31}$")]
 Secret = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{32,128}$")]
@@ -45,6 +47,7 @@ class QaRecorded(Message):
     operator: Operator
     evidence_ref: str | None = Field(max_length=200)
     notes: str = Field(max_length=2000)
+    cycle: int = Field(default=1, ge=1)
 
 
 EVENTS = {
@@ -53,6 +56,11 @@ EVENTS = {
     "qa.reception": ("lot", QaRecorded),
     "qa.visual": ("board", QaRecorded),
     "qa.release": ("board", QaRecorded),
+    "qc.started": ("board", QcStarted),
+    "qc.warm": ("board", QcWarm),
+    "qc.sweep": ("board", QcSweep),
+    "qc.ncr": ("board", QcResolution),
+    "qc.review": ("board", QcReviewed),
 }
 
 
@@ -62,7 +70,10 @@ class SyncEvent(Message):
     entity_type: Literal["lot", "board"]
     entity_id: UUID
     sequence_no: int = Field(ge=1, le=2_147_483_647)
-    event_type: Literal["lot.registered", "board.registered", "qa.reception", "qa.visual", "qa.release"]
+    event_type: Literal[
+        "lot.registered", "board.registered", "qa.reception", "qa.visual", "qa.release",
+        "qc.started", "qc.warm", "qc.sweep", "qc.ncr", "qc.review",
+    ]
     recorded_at: AwareDatetime
     payload: dict
 
@@ -81,9 +92,12 @@ class SyncEvent(Message):
                 raise ValueError("Falta la referencia de evidencia de la aprobación")
             if payload.result == "observed" and not payload.notes.strip():
                 raise ValueError("Faltan las notas de la observación")
-            if self.entity_type == "lot" and payload.lot_id != self.entity_id:
+            if self.entity_type == "lot" and (payload.lot_id != self.entity_id or payload.cycle != 1):
                 raise ValueError("El lote del evento y el de la inspección deben coincidir")
         self.payload = payload.model_dump(mode="json")
+        # Preserve the shape and the receipt of events already sent by v0.5.
+        if isinstance(payload, QaRecorded) and payload.cycle == 1:
+            self.payload.pop("cycle")
         return self
 
 
@@ -102,6 +116,7 @@ class BoardSummary(Message):
     reception: Literal["pending", "accepted", "observed"]
     visual: Literal["pending", "accepted", "observed"]
     released: bool
+    qc_status: QcState | None = None
 
 
 class BoardSnapshot(Message):

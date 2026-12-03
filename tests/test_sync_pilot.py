@@ -121,7 +121,7 @@ def central_settings(engine, directory):
     yield env, {key: value["token"] for key, value in credentials.items()}
 
 
-def create_board(engine, site, serial, *, release=False):
+def create_board(engine, site, serial, *, release=False, variant="fd1-hd"):
     with Session(engine) as db, db.begin():
         lot = qa.register_lot(
             db, site, reference=f"L-{serial}", supplier="Proveedor de prueba",
@@ -129,7 +129,7 @@ def create_board(engine, site, serial, *, release=False):
         )
         db.flush()
         board = qa.register_board(
-            db, lot, serial=serial, revision="A", variant="fd1-hd", operator="Operadora QA",
+            db, lot, serial=serial, revision="A", variant=variant, operator="Operadora QA",
         )
         db.flush()
         if release:
@@ -159,7 +159,7 @@ class StationBrowser:
             headers = {"Cookie": "; ".join(f"{key}={value}" for key, value in self.cookies.items())}
             body = None
             if form is not None:
-                body = urlencode({"csrf_token": self.csrf, **form})
+                body = urlencode({"csrf_token": self.csrf, **form}, doseq=True)
                 headers["Content-Type"] = "application/x-www-form-urlencoded"
             conn.request("GET" if body is None else "POST", path, body=body, headers=headers)
             response = conn.getresponse()

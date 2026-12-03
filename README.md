@@ -120,6 +120,23 @@ ssh -NT -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes \
 
 En otra terminal, configura `MEZZ_CENTRAL_URL=http://127.0.0.1:18027` y la ruta al token privado de la sede. Usa una base de sede y un directorio de evidencia del piloto. Ejecuta `bash scripts/local.sh sync-watch`, registra un alta y un archivo ficticios y comprueba su confirmación. Cierra el túnel, registra una segunda alta con un archivo distinto y reinicia el sincronizador. Al reabrir el túnel deben confirmarse ambos envíos pendientes, conservarse sus originales y coincidir el SHA-256 en el central.
 
+### QC eléctrico simulado en v0.6.0
+
+Actualiza primero el central a `v0.6.0` y aplica [la migración de QC](db/migrations/005_qc_pilot.sql) con `bash scripts/local.sh central-init`. En una estación existente, aplica sus migraciones con `bash scripts/local.sh init` y vuelve a iniciar la web y el sincronizador. El lanzador temporal de PCELET27 inicializa el central al arrancar.
+
+1. Libera las placas en QA. En **QC**, crea una corrida y asigna hasta cinco placas a AFE distintos. El mapeo emulado conserva el canal local de 0 a 7 y su canal DAPHNE de 0 a 39.
+2. Ejecuta **Prueba en caliente**. FD1-HD y FD2-VD FBK usan el monitor emulado con 50 lecturas por riel. En HPK ingresa las dos tensiones ficticias tomadas directamente en sus puntos de prueba. El consumo aparece como «No aplica».
+3. Ejecuta **Barrido sinusoidal** para las placas con caliente conforme. La ficha de cada intento muestra los RMS, las amplitudes por frecuencia y los archivos descargables.
+4. Con una cuenta revisora, cierra un intento con ambas etapas conformes mediante **Aceptar en simulación**. Un fallo o una ejecución inválida abre su propio NCR. Puedes autorizar una repetición, un retrabajo o el rechazo de la placa. El retrabajo habilita un nuevo ciclo de QA que requiere una recepción del lote posterior al retrabajo, una inspección visual y una nueva liberación. La placa conserva los resultados y disposiciones previos.
+
+El perfil ficticio `qc-sim-v1` captura 32 muestras por forma de onda a 8 kHz, usa 1000 formas de onda por canal y por punto del barrido y fija las frecuencias en 250, 500 y 1000 Hz. El ruido es el promedio de los RMS individuales. El barrido estima la amplitud pico de la componente sinusoidal en la forma de onda promedio. Las tensiones, corrientes, amplitud de inyección y ventanas del perfil son valores de simulación. El segundo riel usa el nombre provisional «Riel 2».
+
+Cada intento conserva por separado los CSV de ondas y de alimentación. La cola de la sede transmite los eventos QC y los archivos por las vías de sincronización existentes. El central conserva la trazabilidad por número de serie y las otras sedes consultan el último estado QC consolidado.
+
+Ejecuta `bash scripts/local.sh verify-qc` para comprobar los 40 canales, las medidas HPK, la repetición y el retrabajo, la recuperación tras un corte y los SHA-256 de las copias con bases temporales en WSL. Las pruebas anteriores se ejecutan con `bash scripts/local.sh verify-sync`.
+
+El 3 de diciembre de 2026 a las 14:31 (Asunción, UTC−03:00), se confirmó un intento FD1-HD desde WSL antes de cerrar el túnel real a PCELET27. Durante el corte se completó el QC de una FD2-VD HPK. Al reabrir el túnel, el sincronizador confirmó los pendientes y se verificó la consulta de ambos resultados desde otra sede. PCELET27 recibió 18 eventos y seis archivos ficticios. Los SHA-256 coincidieron con los originales y se retiró el central temporal.
+
 ## Flujo de QA/QC de componentes
 
 | Etapa | Registro y criterio de avance |

@@ -1,3 +1,4 @@
+from datetime import datetime
 import os
 from pathlib import Path
 import re
@@ -6,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi.templating import Jinja2Templates
 
-from . import qa
+from . import qa, qc
 from .database import SITE_CODE, SITE_NAME
 from .models import VARIANTS
 
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 SITE_TIMEZONE = ZoneInfo(os.environ.get("MEZZ_TIMEZONE", "UTC"))
 TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
 TEMPLATES.env.filters["local_time"] = lambda value: value.astimezone(SITE_TIMEZONE).strftime("%d/%m/%Y · %H:%M")
+TEMPLATES.env.filters["as_datetime"] = datetime.fromisoformat
 CSRF_COOKIE = "mezz_pilot_csrf"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
@@ -27,6 +29,7 @@ def render(request, template, status_code=200, **context):
         request, template, {
             "site_code": SITE_CODE, "site_name": SITE_NAME, "variants": VARIANTS,
             "csrf_token": token, "latest": qa.latest, "board_status": qa.board_status, "actor": actor,
+            "qc_states": qc.STATES, "qc_state": qc.state,
             "can_edit": actor is not None and actor.role != "viewer",
             **context,
         }, status_code=status_code,

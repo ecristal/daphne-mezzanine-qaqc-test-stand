@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "components.html" import form_start, qc_badge with context %}
+{% block title %}QC simulado · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<header class="page-heading heading-action">
+    <div><h1>QC simulado</h1><p>Corridas con DAPHNE y WaveGen emulados. Perfil ficticio qc-sim-v1.</p></div>
+    {% if can_edit and boards %}<a class="button" href="#registrar-corrida">Nueva corrida</a>{% endif %}
+</header>
+<div class="stack">
+    {% if can_edit %}
+    <section class="panel" id="registrar-corrida">
+        <header class="panel-heading"><h2>Asignar placas</h2></header>
+        {% if boards %}
+        {% call form_start(url_for('qc_create_run')) %}
+            <label>Identificador DAPHNE<input name="daphne" value="DAPHNE-SIM-01" maxlength="64" required></label>
+            <div class="table-wrap">
+                <table class="qc-assignments">
+                    <thead><tr><th scope="col">AFE</th><th scope="col">Placa</th><th scope="col">Escenario</th></tr></thead>
+                    <tbody>
+                    {% for afe in range(5) %}
+                        <tr>
+                            <th scope="row">AFE {{ afe }}</th>
+                            <td><select name="boards" aria-label="Placa para AFE {{ afe }}">
+                                <option value="">AFE libre</option>
+                                {% for board in boards %}
+                                <option value="{{ board.id }}">{{ board.serial }} · {{ variants[board.variant] }}</option>
+                                {% endfor %}
+                            </select></td>
+                            <td><select name="scenarios" aria-label="Escenario para AFE {{ afe }}">
+                                {% for code, label in scenarios.items() %}
+                                <option value="{{ code }}">{{ label }}</option>
+                                {% endfor %}
+                            </select></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <button type="submit">Crear corrida</button>
+        {% endcall %}
+        {% else %}
+        <p class="empty">No hay placas elegibles para una nueva corrida.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+    <section class="panel">
+        <header class="panel-heading"><h2>Historial de corridas</h2></header>
+        {% if runs %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">DAPHNE</th><th scope="col">Inicio</th><th scope="col">Operador</th><th scope="col">Placas e intentos</th></tr></thead>
+                <tbody>
+                {% for run in runs %}
+                    <tr>
+                        <th scope="row"><a class="identifier" href="{{ url_for('qc_run_detail', run_id=run.id) }}">{{ run.daphne }}</a></th>
+                        <td>{{ run.created_at | local_time }}</td>
+                        <td>{{ run.operator }}</td>
+                        <td class="qc-history">
+                        {% for attempt in run.attempts %}
+                            <span><a href="{{ url_for('qc_attempt_detail', attempt_id=attempt.id) }}">{{ attempt.board.serial }}</a> {{ qc_badge(qc_state(attempt)) }}</span>
+                        {% endfor %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="empty">Todavía no hay corridas registradas.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

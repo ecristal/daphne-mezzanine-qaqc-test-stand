@@ -70,7 +70,7 @@ class CentralClient:
 
     def snapshot(self):
         try:
-            return BoardSnapshot.model_validate_json(self.request("GET", "/sync/v1/boards"))
+            return BoardSnapshot.model_validate_json(self.request("GET", "/sync/v1/boards", headers={"X-Mezz-QC": "1"}))
         except ValidationError:
             raise SyncError("El central devolvió un listado inválido.") from None
 

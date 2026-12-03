@@ -16,7 +16,7 @@
             </a>
             {% if actor %}
             <nav aria-label="Principal">
-                {% for name, label in [('dashboard', 'Resumen'), ('lots', 'Lotes'), ('boards', 'Placas')] %}
+                {% for name, label in [('dashboard', 'Resumen'), ('lots', 'Lotes'), ('boards', 'Placas'), ('qc_overview', 'QC')] %}
                 <a href="{{ url_for(name) }}"{% if active == name %} aria-current="page"{% endif %}>{{ label }}</a>
                 {% endfor %}
             </nav>

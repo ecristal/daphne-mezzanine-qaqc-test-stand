@@ -13,6 +13,11 @@
     <span class="badge {{ status }}">{{ label }}</span>
 {% endmacro %}
 
+{% macro qc_badge(status) %}
+    {% set color = 'released' if status == 'accepted' else 'observed' if status in ('ncr_open', 'repeat', 'rework', 'reject') else 'pending' %}
+    <span class="badge {{ color }}">{{ qc_states[status] }}</span>
+{% endmacro %}
+
 {% macro form_start(action) %}
     <form method="post" action="{{ action }}" class="entry-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -81,6 +86,7 @@
         <li>
             <div class="history-line">
                 <strong>{{ stage_names[record.stage] }}</strong>
+                {% if record.cycle > 1 %}<span class="metadata">Ciclo {{ record.cycle }}</span>{% endif %}
                 {% if record.stage == 'release' %}
                 <span class="badge released">Liberada a QC</span>
                 {% else %}

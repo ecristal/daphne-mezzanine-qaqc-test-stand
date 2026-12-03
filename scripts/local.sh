@@ -87,10 +87,14 @@ case "${1:-}" in
         start_postgres
         "$venv/bin/python" -m app.auth "${@:2}"
         ;;
-    verify-sync)
+    verify-sync|verify-qc)
         require_initialized
         start_postgres
-        "$venv/bin/python" -m unittest discover -s tests -p test_sync_pilot.py -v
+        pattern=test_sync_pilot.py
+        if [[ "$1" == verify-qc ]]; then
+            pattern=test_qc_pilot.py
+        fi
+        "$venv/bin/python" -m unittest discover -s tests -p "$pattern" -v
         ;;
     demo)
         require_initialized
@@ -109,7 +113,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf '%s\n' 'Uso: bash scripts/local.sh {init|demo|serve|operator|central-init|central-serve|sync-once|sync-watch|verify-sync|stop}' >&2
+        printf '%s\n' 'Uso: bash scripts/local.sh {init|demo|serve|operator|central-init|central-serve|sync-once|sync-watch|verify-sync|verify-qc|stop}' >&2
         exit 2
         ;;
 esac

@@ -14,6 +14,7 @@ from .auth import SignInRequired, router as auth_router
 from .database import SITE_CODE, create_database_engine
 from .evidence_web import router as evidence_router
 from .models import Site
+from .qc_web import router as qc_router
 from .templating import ROOT, render
 from .version import VERSION
 from .web import router
@@ -38,6 +39,7 @@ def create_app():
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     app.include_router(auth_router)
     app.include_router(router)
+    app.include_router(qc_router)
     app.include_router(evidence_router)
 
     @app.exception_handler(SignInRequired)
@@ -67,6 +69,8 @@ def create_app():
             "quantity": "Cantidad recibida", "username": "Usuario", "password": "Contraseña", "serial": "Número de serie",
             "revision": "Revisión", "variant": "Variante", "notes": "Notas", "result": "Resultado",
             "evidence_ref": "Referencia de evidencia", "csrf_token": "Formulario",
+            "daphne": "Identificador DAPHNE", "boards": "Placas", "scenarios": "Escenarios",
+            "voltage_5v": "Tensión de 5 V", "voltage_2v": "Tensión del riel 2", "action": "Disposición NCR",
         }
         fields = sorted({names.get(str(issue["loc"][-1]), "Datos de la solicitud") for issue in error.errors()})
         return render(request, "error.html", 422, detail="Revisa los campos indicados.", fields=fields)

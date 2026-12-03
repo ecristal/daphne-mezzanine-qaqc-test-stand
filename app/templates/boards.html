@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import board_table with context %}
+{% from "components.html" import board_table, qc_badge with context %}
 {% block title %}Placas · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <header class="page-heading heading-action">
@@ -31,7 +31,7 @@
     <div class="table-wrap">
         <table>
             <thead>
-                <tr><th scope="col">Número de serie</th><th scope="col">Sede</th><th scope="col">Variante</th><th scope="col">Recepción</th><th scope="col">Visual</th><th scope="col">Liberación</th></tr>
+                <tr><th scope="col">Número de serie</th><th scope="col">Sede</th><th scope="col">Variante</th><th scope="col">Recepción</th><th scope="col">Visual</th><th scope="col">Liberación</th><th scope="col">QC</th></tr>
             </thead>
             <tbody>
                 {% for board in remote_boards %}
@@ -42,6 +42,7 @@
                     <td>{{ outcomes[board.reception] }}</td>
                     <td>{{ outcomes[board.visual] }}</td>
                     <td>{{ 'Liberada a QC' if board.released else 'Pendiente' }}</td>
+                    <td>{% if board.qc_status %}{{ qc_badge(board.qc_status) }}{% else %}Sin reporte{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>

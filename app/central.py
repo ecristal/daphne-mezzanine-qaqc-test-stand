@@ -18,12 +18,12 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import ClientDisconnect
 
-from . import qa
+from . import qa, qc
 from .database import create_database_engine, get_db
 from .evidence import EvidenceAck, EvidenceMetadata, save_blob, staged_file, storage_root, subject_page
 from .migrate import migrate
-from .models import Board, Lot, QaRecord, SerialConflict, Site, SyncReceipt
-from .sync_contract import Acknowledgment, BoardSnapshot, BoardSummary, SiteCode, SiteCredential, SyncEvent
+from .models import Board, Lot, QaRecord, QcAttempt, SerialConflict, Site, SyncReceipt
+from .sync_contract import Acknowledgment, BoardSnapshot, BoardSummary, EVENTS, SiteCode, SiteCredential, SyncEvent
 from .version import VERSION
 
 
@@ -125,9 +125,20 @@ def project_event(db, site, event):
             return "conflict"
         if board.lot_id != lot.id:
             raise HTTPException(403, "La placa no pertenece al lote indicado.")
+        if event.event_type.startswith("qc."):
+            payload = EVENTS[event.event_type][1].model_validate(values)
+            qc.apply_event(db, site, board, payload, event.recorded_at)
+            return "stored"
+        cycle, rework_at = qa.board_cycle(board)
+        if values.get("cycle", 1) != cycle:
+            raise HTTPException(409, "El registro QA no corresponde al ciclo vigente de la placa.")
+        if rework_at:
+            approval = qa.release_ready(board) if event.event_type == "qa.release" else qa.accepted(qa.reception_for_board(board))
+            if not approval:
+                raise HTTPException(409, "Faltan aprobaciones para el nuevo ciclo de QA.")
     db.add(QaRecord(
         id=UUID(values["record_id"]), lot_id=None if board_id else lot.id, board_id=board_id,
-        sequence_no=event.sequence_no, stage=event.event_type.split(".")[1],
+        sequence_no=event.sequence_no, cycle=values.get("cycle", 1), stage=event.event_type.split(".")[1],
         result=values["result"], operator=values["operator"], evidence_ref=values["evidence_ref"],
         notes=values["notes"], created_at=event.recorded_at,
     ))
@@ -171,17 +182,19 @@ def record_event(db, site, event):
     return acknowledgment
 
 
-def snapshot_boards(db, site):
+def snapshot_boards(db, site, *, include_qc=False):
     db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
     snapshot_at = datetime.now(timezone.utc)
     query = select(Board, Site).join(Board.lot).join(Site, Lot.site_code == Site.code).where(
         Site.code != site
     ).options(
         selectinload(Board.qa_records), joinedload(Board.lot).selectinload(Lot.qa_records),
+        selectinload(Board.qc_attempts).selectinload(QcAttempt.ncr),
+        selectinload(Board.qc_attempts).selectinload(QcAttempt.qa_release),
     ).order_by(Board.serial)
     result = []
     for board, owner in db.execute(query):
-        reception = qa.latest(board.lot, "reception")
+        reception = qa.reception_for_board(board)
         visual = qa.latest(board, "visual")
         result.append(BoardSummary(
             serial=board.serial, owner_code=owner.code, owner_name=owner.name,
@@ -189,6 +202,7 @@ def snapshot_boards(db, site):
             reception=reception.result if reception else "pending",
             visual=visual.result if visual else "pending",
             released=qa.latest(board, "release") is not None,
+            qc_status=qc.state(board.qc_attempts[0]) if include_qc and board.qc_attempts else None,
         ))
     return BoardSnapshot(snapshot_at=snapshot_at, boards=result)
 
@@ -229,11 +243,14 @@ def create_app():
 
     @app.post("/sync/v1/events", response_model=Acknowledgment)
     def receive_event(event: SyncEvent, db: Db, site: AuthenticatedSite):
-        return record_event(db, site, event)
+        try:
+            return record_event(db, site, event)
+        except qa.QaError as exc:
+            raise HTTPException(exc.status_code, str(exc)) from None
 
-    @app.get("/sync/v1/boards", response_model=BoardSnapshot)
-    def boards(db: Db, site: AuthenticatedSite):
-        return snapshot_boards(db, site)
+    @app.get("/sync/v1/boards", response_model=BoardSnapshot, response_model_exclude_none=True)
+    def boards(db: Db, site: AuthenticatedSite, x_mezz_qc: Annotated[str, Header()] = ""):
+        return snapshot_boards(db, site, include_qc=x_mezz_qc == "1")
 
     @app.put("/sync/v1/evidence/{file_id}", response_model=EvidenceAck)
     async def upload_evidence(file_id: UUID, request: Request, db: Db, site: AuthenticatedSite):

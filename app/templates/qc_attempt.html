@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% from "components.html" import evidence_files, form_start, qc_badge with context %}
+{% set status = qc_state(attempt) %}
+{% set results = {'pass': 'Conforme al perfil simulado', 'fail': 'Fallo simulado', 'invalid': 'Ejecución inválida'} %}
+{% set stage_names = {'warm': 'Prueba en caliente', 'sweep': 'Barrido sinusoidal'} %}
+{% set actions = {'repeat': 'Repetir el QC', 'rework': 'Rehacer el ciclo de QA/QC', 'reject': 'Rechazar la placa'} %}
+{% block title %}{{ attempt.board.serial }} · Intento QC {{ attempt.attempt_no }}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{{ url_for('qc_run_detail', run_id=attempt.run_id) }}">{{ attempt.run.daphne }}</a><span>Intento {{ attempt.attempt_no }}</span></div>
+<header class="page-heading heading-action">
+    <div>
+        <h1>{{ attempt.board.serial }}</h1>
+        <p>{{ variants[attempt.board.variant] }} · AFE {{ attempt.afe }} · QC simulado</p>
+    </div>
+    {{ qc_badge(status) }}
+</header>
+<dl class="record-summary">
+    <div><dt>Placa</dt><dd><a href="{{ url_for('board_detail', board_id=attempt.board_id) }}">{{ attempt.board.serial }}</a></dd></div>
+    <div><dt>Liberación de QA</dt><dd>Ciclo {{ attempt.qa_release.cycle }} · {{ attempt.qa_release.created_at | local_time }}</dd></div>
+    <div><dt>Perfil</dt><dd>{{ attempt.run.profile.version }}</dd></div>
+    <div><dt>Escenario</dt><dd>{{ scenarios[attempt.scenario] }}</dd></div>
+</dl>
+<div class="detail-grid">
+    <div class="stack">
+        <section class="panel">
+            <header class="panel-heading"><h2>Prueba en caliente</h2></header>
+            {% if attempt.warm %}
+            <div class="panel-body"><p><strong>{{ results[attempt.warm.outcome] }}</strong></p>
+            <p class="metadata">{{ attempt.warm.operator }} · {{ attempt.warm.at | as_datetime | local_time }}</p>
+            {% if attempt.warm.reason %}<p>{{ attempt.warm.reason }}</p>{% endif %}</div>
+            {% if attempt.warm.power %}
+            <div class="table-wrap"><table>
+                <caption>Alimentación simulada</caption>
+                <thead><tr><th scope="col">Riel</th><th scope="col">Tensión (V)</th><th scope="col">Consumo (mA)</th><th scope="col">Lecturas</th></tr></thead>
+                <tbody>{% for point in attempt.warm.power %}
+                <tr><th scope="row">{{ '5 V' if point.rail == '5V' else 'Riel 2' }}</th><td>{{ point.voltage_v }}</td><td>{{ point.current_ma if point.current_ma is not none else 'No aplica' }}</td><td>{{ point.readings }}</td></tr>
+                {% endfor %}</tbody>
+            </table></div>
+            <div class="table-wrap"><table>
+                <caption>Ruido por canal · {{ attempt.run.profile.traces_per_point }} formas de onda</caption>
+                <thead><tr><th scope="col">Canal</th><th scope="col">Canal DAPHNE</th><th scope="col">RMS medio (mV)</th></tr></thead>
+                <tbody>{% for point in attempt.warm.rms %}
+                <tr><th scope="row">{{ point.channel }}</th><td>{{ attempt.afe * 8 + point.channel }}</td><td>{{ point.value_mv }}</td></tr>
+                {% endfor %}</tbody>
+            </table></div>
+            {% endif %}
+            {% else %}
+            <p class="empty">Pendiente de ejecución.</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Barrido sinusoidal</h2></header>
+            {% if attempt.sweep %}
+            <div class="panel-body"><p><strong>{{ results[attempt.sweep.outcome] }}</strong></p>
+            <p class="metadata">{{ attempt.sweep.operator }} · {{ attempt.sweep.at | as_datetime | local_time }}</p>
+            {% if attempt.sweep.reason %}<p>{{ attempt.sweep.reason }}</p>{% endif %}</div>
+            {% if response %}
+            <div class="table-wrap"><table>
+                <caption>Amplitud pico de la forma de onda promedio (mV)</caption>
+                <thead><tr><th scope="col">Canal</th>{% for frequency in attempt.run.profile.frequencies_hz %}<th scope="col">{{ frequency }} Hz</th>{% endfor %}</tr></thead>
+                <tbody>{% for channel in range(8) %}
+                <tr><th scope="row">{{ channel }}</th>{% for frequency in attempt.run.profile.frequencies_hz %}<td>{{ response[(channel, frequency)] }}</td>{% endfor %}</tr>
+                {% endfor %}</tbody>
+            </table></div>
+            {% endif %}
+            {% else %}
+            <p class="empty">Se habilita al completar la prueba en caliente con resultado conforme.</p>
+            {% endif %}
+        </section>
+    </div>
+    <div class="stack">
+        {% if attempt.ncr %}
+        <section class="panel">
+            <header class="panel-heading"><h2>No conformidad</h2></header>
+            <div class="panel-body">
+                <p><strong>{{ stage_names[attempt.ncr.stage] }}</strong> · {{ results[attempt.ncr.kind] }}</p>
+                <p>{{ attempt.ncr.reason }}</p>
+                {% if attempt.ncr.resolved_at %}
+                <p><strong>{{ actions[attempt.ncr.action] }}</strong> · {{ attempt.ncr.resolved_by }} · {{ attempt.ncr.resolved_at | local_time }}</p>
+                <p class="notes">{{ attempt.ncr.resolution }}</p>
+                {% endif %}
+            </div>
+            {% if status == 'ncr_open' and actor.role == 'reviewer' %}
+            {% call form_start(url_for('qc_resolve', attempt_id=attempt.id)) %}
+                <label>Disposición
+                    <select name="action" required>
+                        <option value="">Selecciona una disposición</option>
+                        {% for action, label in actions.items() %}<option value="{{ action }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label>Motivo<textarea name="notes" rows="3" maxlength="2000" required></textarea></label>
+                <button type="submit">Registrar disposición</button>
+            {% endcall %}
+            {% endif %}
+        </section>
+        {% endif %}
+        <section class="panel">
+            <header class="panel-heading"><h2>Revisión final</h2></header>
+            {% if attempt.reviewed_at %}
+            <div class="panel-body"><p>Aceptada en simulación por <strong>{{ attempt.reviewer }}</strong> · {{ attempt.reviewed_at | local_time }}</p>
+            {% if attempt.review_notes %}<p class="notes">{{ attempt.review_notes }}</p>{% endif %}</div>
+            {% elif status == 'review_pending' and actor.role == 'reviewer' %}
+            {% call form_start(url_for('qc_review', attempt_id=attempt.id)) %}
+                <label>Notas<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+                <button type="submit">Aceptar en simulación</button>
+            {% endcall %}
+            {% elif status == 'review_pending' %}
+            <p class="panel-body">La revisión requiere una cuenta revisora.</p>
+            {% else %}
+            <p class="panel-body">La revisión requiere las dos etapas conformes del mismo intento.</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Evidencia del intento</h2></header>
+            {{ evidence_files('qc_attempt', attempt.id) }}
+        </section>
+    </div>
+</div>
+{% endblock %}

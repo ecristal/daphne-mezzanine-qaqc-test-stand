@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "components.html" import form_start, qc_badge with context %}
+{% block title %}{{ run.daphne }} · QC simulado{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{{ url_for('qc_overview') }}">QC</a><span>Corrida</span></div>
+<header class="page-heading"><h1>{{ run.daphne }}</h1><p>{{ run.generator }} · {{ run.profile.version }} · {{ run.created_at | local_time }}</p></header>
+<div class="stack">
+    <section class="panel">
+        <header class="panel-heading"><h2>Mapa de adquisición</h2></header>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th scope="col">AFE</th><th scope="col">Canales DAPHNE</th><th scope="col">Serie</th><th scope="col">Variante</th><th scope="col">Escenario</th><th scope="col">Estado</th></tr>
+                </thead>
+                <tbody>
+                {% for attempt in run.attempts %}
+                    <tr>
+                        <th scope="row">{{ attempt.afe }}</th><td>{{ attempt.afe * 8 }}–{{ attempt.afe * 8 + 7 }}</td>
+                        <td><a class="identifier" href="{{ url_for('qc_attempt_detail', attempt_id=attempt.id) }}">{{ attempt.board.serial }}</a></td>
+                        <td>{{ variants[attempt.board.variant] }}</td><td>{{ scenarios[attempt.scenario] }}</td>
+                        <td>{{ qc_badge(qc_state(attempt)) }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% if can_edit and warm_pending %}
+    <section class="panel">
+        <header class="panel-heading"><h2>Prueba en caliente</h2></header>
+        {% call form_start(url_for('qc_warm', run_id=run.id)) %}
+            {% for afe in range(5) %}
+                {% if afe in hpks %}
+                <fieldset class="qc-voltage">
+                    <legend>{{ hpks[afe].board.serial }} · FD2-VD HPK · AFE {{ afe }}</legend>
+                    <div class="field-pair">
+                        <label>Punto de prueba de 5 V<input type="number" step="any" min="0" max="20" name="voltage_5v" required></label>
+                        <label>Punto de prueba del riel 2 (V)<input type="number" step="any" min="0" max="20" name="voltage_2v" required></label>
+                    </div>
+                </fieldset>
+                {% else %}
+                <input type="hidden" name="voltage_5v" value=""><input type="hidden" name="voltage_2v" value="">
+                {% endif %}
+            {% endfor %}
+            {% if hpks %}<p class="help">Introduce las tensiones ficticias tomadas en los puntos de prueba. En HPK el consumo figura como «No aplica».</p>{% endif %}
+            <button type="submit">Ejecutar prueba en caliente</button>
+        {% endcall %}
+    </section>
+    {% endif %}
+    {% if can_edit and sweep_pending %}
+    <section class="panel">
+        <header class="panel-heading"><h2>Barrido sinusoidal</h2></header>
+        {% call form_start(url_for('qc_sweep', run_id=run.id)) %}
+            <p class="help">Frecuencias ficticias de {{ run.profile.frequencies_hz | join(', ') }} Hz. El barrido se aplica a las placas con caliente conforme.</p>
+            <button type="submit">Ejecutar barrido</button>
+        {% endcall %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

@@ -12,7 +12,7 @@ from .auth import authorized_operator, require_operator
 from .database import SITE_CODE, get_db
 from .evidence import subject_files
 from .forms import BoardForm, InspectionForm, LotForm, ReleaseForm
-from .models import Board, Lot, OutboxEvent, QaRecord, RemoteBoard, RemoteSyncState, VARIANTS
+from .models import Board, Lot, OutboxEvent, QaRecord, QcAttempt, QcNcr, RemoteBoard, RemoteSyncState, VARIANTS
 from .templating import SITE_TIMEZONE, render, require_csrf
 
 
@@ -28,6 +28,8 @@ def board_table(query):
     return query.options(
         selectinload(Board.qa_records),
         joinedload(Board.lot).selectinload(Lot.qa_records),
+        selectinload(Board.qc_attempts).selectinload(QcAttempt.ncr),
+        selectinload(Board.qc_attempts).selectinload(QcAttempt.qa_release),
     )
 
 
@@ -39,7 +41,12 @@ def redirect(request, page, **values):
 def dashboard(request: Request, db: Db):
     lots = select(Lot).where(Lot.site_code == SITE_CODE)
     boards = local_boards()
-    releases = select(QaRecord.id).where(QaRecord.board_id == Board.id, QaRecord.stage == "release")
+    rework = select(QcNcr.attempt_id).join(QcAttempt, QcAttempt.id == QcNcr.attempt_id).where(
+        QcAttempt.qa_release_id == QaRecord.id, QcNcr.action == "rework",
+    )
+    releases = select(QaRecord.id).where(
+        QaRecord.board_id == Board.id, QaRecord.stage == "release", ~rework.exists(),
+    )
     outbox = select(OutboxEvent).where(OutboxEvent.site_code == SITE_CODE, OutboxEvent.sent_at.is_(None))
 
     def count(query):
@@ -129,7 +136,7 @@ def boards(request: Request, db: Db, q: str = "", variant: str = ""):
 @router.get("/qa/boards/{board_id}")
 def board_detail(board_id: UUID, request: Request, db: Db):
     board = qa.get_board(db, SITE_CODE, board_id)
-    reception = qa.latest(board.lot, "reception")
+    reception = qa.reception_for_board(board)
     conflict = db.scalar(select(OutboxEvent.id).where(
         OutboxEvent.site_code == SITE_CODE, OutboxEvent.entity_type == "board",
         OutboxEvent.entity_id == board.id, OutboxEvent.central_status == "conflict",
@@ -140,6 +147,7 @@ def board_detail(board_id: UUID, request: Request, db: Db):
         reception=reception, visual=qa.latest(board, "visual"),
         release=qa.latest(board, "release"), ready=qa.release_ready(board),
         can_inspect=qa.accepted(reception), conflict=conflict, attachments=attachments,
+        qa_cycle=qa.board_cycle(board)[0],
     )
 
 

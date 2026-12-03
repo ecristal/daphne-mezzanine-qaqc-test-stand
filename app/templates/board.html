@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import evidence_files, form_start, history, inspection, outcome, state with context %}
+{% from "components.html" import evidence_files, form_start, history, inspection, outcome, qc_badge, state with context %}
 {% block title %}{{ board.serial }} · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{{ url_for('boards') }}">Placas</a><span>{{ board.serial }}</span></div>
@@ -13,9 +13,29 @@
     <div><dt>Recepción del lote</dt><dd>{{ outcome(reception) }}</dd></div>
     <div><dt>Inspección visual</dt><dd>{{ outcome(visual) }}</dd></div>
     <div><dt>Registrada por</dt><dd>{{ board.registered_by }}</dd></div>
+    <div><dt>Ciclo de QA</dt><dd>{{ qa_cycle }}</dd></div>
 </dl>
 <div class="detail-grid">
     <div class="stack">
+        <section class="panel">
+            <header class="panel-heading heading-action">
+                <h2>Intentos de QC</h2>
+                <a class="text-action" href="{{ url_for('qc_overview') }}">Ver corridas</a>
+            </header>
+            {% if board.qc_attempts %}
+            <ol class="history">
+                {% for attempt in board.qc_attempts %}
+                <li class="history-line">
+                    <a href="{{ url_for('qc_attempt_detail', attempt_id=attempt.id) }}">Intento {{ attempt.attempt_no }}</a>
+                    {{ qc_badge(qc_state(attempt)) }}
+                    <span class="metadata">{{ attempt.run.created_at | local_time }}</span>
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+            <p class="empty">Todavía no hay intentos de QC.</p>
+            {% endif %}
+        </section>
         <section class="panel">
             <header class="panel-heading"><h2>Historial de QA</h2></header>
             {{ history(board.qa_records) }}
@@ -40,7 +60,11 @@
             {% elif ready %}
             <p class="panel-body">La liberación requiere una cuenta revisora.</p>
             {% else %}
+            {% if qa_cycle > 1 %}
+            <p class="panel-body">Registra una recepción del lote posterior al retrabajo y una nueva inspección visual.</p>
+            {% else %}
             <p class="panel-body">Se habilita cuando se aprueban la recepción del lote y la inspección visual de la placa.</p>
+            {% endif %}
             {% endif %}
         </section>
         {% endset %}

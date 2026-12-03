@@ -65,6 +65,7 @@ class Board(Base):
 
     lot = relationship("Lot", back_populates="boards")
     qa_records = relationship("QaRecord", order_by="QaRecord.sequence_no.desc()")
+    qc_attempts = relationship("QcAttempt", back_populates="board", order_by="QcAttempt.attempt_no.desc()")
 
 
 class QaRecord(Base):
@@ -91,13 +92,15 @@ class QaRecord(Base):
             "(evidence_ref IS NOT NULL AND length(trim(evidence_ref)) > 0)",
             name="ck_qa_acceptance_evidence",
         ),
-        Index("uq_qa_board_release", "board_id", unique=True, postgresql_where=text("stage = 'release'")),
+        CheckConstraint("cycle >= 1 AND (board_id IS NOT NULL OR cycle = 1)"),
+        Index("uq_qa_board_release", "board_id", "cycle", unique=True, postgresql_where=text("stage = 'release'")),
     )
 
     id = mapped_column(Uuid, primary_key=True)
     lot_id = mapped_column(ForeignKey("lots.id"))
     board_id = mapped_column(ForeignKey("boards.id"))
     sequence_no = mapped_column(Integer, nullable=False)
+    cycle = mapped_column(Integer, nullable=False, server_default="1")
     stage = mapped_column(String(12), nullable=False)
     result = mapped_column(String(12), nullable=False)
     operator = mapped_column(String(80), nullable=False)
@@ -170,6 +173,7 @@ class RemoteBoard(Base):
     visual = mapped_column(String(12), nullable=False)
     released = mapped_column(Boolean, nullable=False)
     received_at = mapped_column(DateTime(timezone=True), nullable=False)
+    qc_status = mapped_column(String(16))
 
 
 class RemoteSyncState(Base):
@@ -207,7 +211,7 @@ class WebSession(Base):
 class EvidenceFile(Base):
     __tablename__ = "evidence_files"
     __table_args__ = (
-        CheckConstraint("subject_type IN ('lot', 'board', 'qa_record')"),
+        CheckConstraint("subject_type IN ('lot', 'board', 'qa_record', 'qc_attempt')"),
         CheckConstraint("size_bytes BETWEEN 1 AND 67108864"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'"),
         Index("ix_evidence_subject", "site_code", "subject_type", "subject_id"),
@@ -223,3 +227,67 @@ class EvidenceFile(Base):
     sha256 = mapped_column(String(64), nullable=False)
     created_at = mapped_column(DateTime(timezone=True), nullable=False)
     confirmed_at = mapped_column(DateTime(timezone=True))
+
+
+class QcRun(Base):
+    __tablename__ = "qc_runs"
+    __table_args__ = (Index("ix_qc_runs_site", "site_code", "created_at"),)
+
+    id = mapped_column(Uuid, primary_key=True)
+    site_code = mapped_column(ForeignKey("sites.code"), nullable=False)
+    daphne = mapped_column(String(64), nullable=False)
+    generator = mapped_column(String(64), nullable=False)
+    profile = mapped_column(JSONB, nullable=False)
+    operator = mapped_column(String(80), nullable=False)
+    created_at = mapped_column(DateTime(timezone=True), nullable=False)
+
+    attempts = relationship("QcAttempt", back_populates="run", order_by="QcAttempt.afe")
+
+
+class QcAttempt(Base):
+    __tablename__ = "qc_attempts"
+    __table_args__ = (
+        CheckConstraint("attempt_no >= 1"),
+        CheckConstraint("afe BETWEEN 0 AND 4"),
+        CheckConstraint("scenario IN ('normal', 'warm_fail', 'warm_invalid', 'sweep_fail', 'sweep_invalid')"),
+        UniqueConstraint("run_id", "afe", name="uq_qc_run_afe"),
+        UniqueConstraint("run_id", "board_id", name="uq_qc_run_board"),
+        UniqueConstraint("board_id", "attempt_no", name="uq_qc_board_attempt"),
+    )
+
+    id = mapped_column(Uuid, primary_key=True)
+    run_id = mapped_column(ForeignKey("qc_runs.id"), nullable=False)
+    board_id = mapped_column(ForeignKey("boards.id"), nullable=False)
+    qa_release_id = mapped_column(ForeignKey("qa_records.id"), nullable=False)
+    attempt_no = mapped_column(Integer, nullable=False)
+    afe = mapped_column(Integer, nullable=False)
+    scenario = mapped_column(String(16), nullable=False)
+    warm = mapped_column(JSONB(none_as_null=True))
+    sweep = mapped_column(JSONB(none_as_null=True))
+    reviewed_at = mapped_column(DateTime(timezone=True))
+    reviewer = mapped_column(String(80))
+    review_notes = mapped_column(Text)
+
+    run = relationship("QcRun", back_populates="attempts")
+    board = relationship("Board", back_populates="qc_attempts")
+    qa_release = relationship("QaRecord")
+    ncr = relationship("QcNcr", uselist=False)
+
+
+class QcNcr(Base):
+    __tablename__ = "qc_ncrs"
+    __table_args__ = (
+        CheckConstraint("stage IN ('warm', 'sweep')"),
+        CheckConstraint("kind IN ('fail', 'invalid')"),
+        CheckConstraint("action IN ('repeat', 'rework', 'reject')"),
+    )
+
+    attempt_id = mapped_column(ForeignKey("qc_attempts.id"), primary_key=True)
+    stage = mapped_column(String(8), nullable=False)
+    kind = mapped_column(String(8), nullable=False)
+    reason = mapped_column(Text, nullable=False)
+    opened_at = mapped_column(DateTime(timezone=True), nullable=False)
+    action = mapped_column(String(8))
+    resolved_by = mapped_column(String(80))
+    resolved_at = mapped_column(DateTime(timezone=True))
+    resolution = mapped_column(Text)

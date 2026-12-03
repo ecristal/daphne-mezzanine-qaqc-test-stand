@@ -14,12 +14,12 @@ from pydantic import AwareDatetime, Field, field_validator
 from sqlalchemy import select, tuple_
 
 from .database import SITE_CODE
-from .models import Board, EvidenceFile, Lot, QaRecord, SerialConflict, SyncReceipt
+from .models import Board, EvidenceFile, Lot, QaRecord, QcAttempt, SerialConflict, SyncReceipt
 from .qa import QaError
 from .sync_contract import Message
 
 
-Subject = Literal["lot", "board", "qa_record"]
+Subject = Literal["lot", "board", "qa_record", "qc_attempt"]
 MAX_BYTES = 64 * 1024 * 1024
 CHUNK_SIZE = 64 * 1024
 
@@ -119,6 +119,17 @@ def subject_page(db, site, subject_type, subject_id, *, central=False):
             ))
             if receipt:
                 board_id = receipt.entity_id
+    if subject_type == "qc_attempt":
+        attempt = db.get(QcAttempt, subject_id)
+        if attempt:
+            board_id = attempt.board_id
+        elif central:
+            receipt = db.scalar(select(SyncReceipt).where(
+                SyncReceipt.site_code == site, SyncReceipt.status == "conflict",
+                SyncReceipt.event_type == "qc.started", SyncReceipt.payload["attempt_id"].astext == str(subject_id),
+            ))
+            if receipt:
+                board_id = receipt.entity_id
     if board_id:
         board = db.get(Board, board_id)
         if board:
@@ -132,6 +143,8 @@ def subject_page(db, site, subject_type, subject_id, *, central=False):
         raise QaError("El registro de origen todavía no está disponible.", 409 if central else 404)
     if lot.site_code != site:
         raise QaError("El registro de origen pertenece a otra sede.", 403 if central else 404)
+    if subject_type == "qc_attempt":
+        return "qc_attempt_detail", {"attempt_id": subject_id}
     return ("board_detail", {"board_id": board_id}) if board_id else ("lot_detail", {"lot_id": lot_id})
 
 

@@ -101,6 +101,12 @@ tbody tr:hover { background: #f8faff; }
 .evidence-add .evidence-form, .history .evidence-list { padding-left: 0; padding-right: 0; }
 
 .entry-form { display: grid; gap: .8rem; padding: 1.05rem 1.25rem 1.25rem; }
+.qc-assignments select { min-width: 10rem; }
+.qc-history { display: grid; gap: .35rem; }
+.qc-history span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.qc-voltage { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: .65rem .85rem .85rem; min-width: 0; }
+.qc-voltage legend { font-weight: 650; padding: 0 .35rem; }
+table caption { text-align: left; font-weight: 650; padding: .7rem 1.15rem; }
 .field-pair { display: grid; gap: .7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filters { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; padding: 1rem 1.25rem; }
 .filters label { flex: 1 1 10rem; max-width: 24rem; }
