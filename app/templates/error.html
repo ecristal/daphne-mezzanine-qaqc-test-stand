@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Revisar solicitud · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Revisar solicitud</h1><p>{{ detail }}</p></header>
+{% if fields %}
+<ul class="error-fields">{% for field in fields %}<li>{{ field }}</li>{% endfor %}</ul>
+{% endif %}
+<a class="button secondary" href="{{ url_for('dashboard') }}">Ir al resumen</a>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "components.html" import board_table, form_start, history, inspection, operator, outcome with context %}
+{% block title %}{{ lot.reference }} · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{{ url_for('lots') }}">Lotes</a><span>{{ lot.reference }}</span></div>
+<header class="page-heading heading-action">
+    <div><h1>{{ lot.reference }}</h1><p>{{ lot.supplier }}</p></div>
+    {{ outcome(reception) }}
+</header>
+<dl class="record-summary">
+    <div><dt>Fecha de llegada</dt><dd>{{ lot.received_on.strftime('%d/%m/%Y') }}</dd></div>
+    <div><dt>Placas registradas</dt><dd>{{ boards | length }} de {{ lot.quantity }} recibidas</dd></div>
+    <div><dt>Registrado por</dt><dd>{{ lot.registered_by }}</dd></div>
+</dl>
+<div class="detail-grid">
+    <div class="stack">
+        <section class="panel">
+            <header class="panel-heading"><h2>Placas del lote</h2></header>
+            {{ board_table(boards, false) }}
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Historial de recepción</h2></header>
+            {{ history(lot.qa_records) }}
+        </section>
+    </div>
+    <div class="stack">
+        <section class="panel">
+            <header class="panel-heading"><h2>Inspección de recepción</h2></header>
+            {{ inspection(url_for('receive_lot', lot_id=lot.id), 'Referencia de documentación', 'Certificado o expediente de proveedor') }}
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Registrar placa</h2></header>
+            {% call form_start(url_for('create_board', lot_id=lot.id)) %}
+                <label>Número de serie<input name="serial" maxlength="64" required></label>
+                <label>Revisión<input name="revision" maxlength="32" required></label>
+                <label>Variante
+                    <select name="variant" required>
+                        <option value="">Selecciona una variante</option>
+                        {% for code, label in variants.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </label>
+                {{ operator() }}
+                <button type="submit">Guardar placa</button>
+            {% endcall %}
+        </section>
+    </div>
+</div>
+{% endblock %}

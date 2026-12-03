@@ -1,0 +1,106 @@
+{% macro outcome(record) %}
+    {% if record and record.result == 'accepted' %}
+        <span class="badge ready">Aprobada</span>
+    {% elif record %}
+        <span class="badge observed">Con observaciones</span>
+    {% else %}
+        <span class="badge pending">Pendiente</span>
+    {% endif %}
+{% endmacro %}
+
+{% macro state(board) %}
+    {% set status, label = board_status(board) %}
+    <span class="badge {{ status }}">{{ label }}</span>
+{% endmacro %}
+
+{% macro form_start(action) %}
+    <form method="post" action="{{ action }}" class="entry-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {{ caller() }}
+    </form>
+{% endmacro %}
+
+{% macro operator() %}
+    <label>Responsable
+        <input name="operator" required maxlength="80" autocomplete="name">
+    </label>
+{% endmacro %}
+
+{% macro inspection(action, evidence_label, hint) %}
+    {% call form_start(action) %}
+        <label>Resultado
+            <select name="result" required>
+                <option value="">Selecciona un resultado</option>
+                <option value="accepted">Aprobada</option>
+                <option value="observed">Con observaciones</option>
+            </select>
+        </label>
+        <label>{{ evidence_label }}
+            <input name="evidence_ref" maxlength="200" placeholder="{{ hint }}">
+        </label>
+        {{ operator() }}
+        <label>Notas
+            <textarea name="notes" rows="3" maxlength="2000"></textarea>
+        </label>
+        <p class="help">Para aprobar, indica la referencia de la evidencia. Describe las observaciones en las notas.</p>
+        <button type="submit">Guardar inspección</button>
+    {% endcall %}
+{% endmacro %}
+
+{% macro board_table(boards, show_lot=true) %}
+    {% if boards %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Número de serie</th>
+                    <th scope="col">Variante</th>
+                    {% if show_lot %}<th scope="col">Lote</th>{% else %}<th scope="col">Revisión</th>{% endif %}
+                    <th scope="col">Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for board in boards %}
+                <tr>
+                    <th scope="row"><a class="identifier" href="{{ url_for('board_detail', board_id=board.id) }}">{{ board.serial }}</a></th>
+                    <td>{{ variants[board.variant] }}</td>
+                    {% if show_lot %}
+                    <td><a href="{{ url_for('lot_detail', lot_id=board.lot_id) }}">{{ board.lot.reference }}</a></td>
+                    {% else %}
+                    <td>{{ board.revision }}</td>
+                    {% endif %}
+                    <td>{{ state(board) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty">No hay placas para mostrar.</p>
+    {% endif %}
+{% endmacro %}
+
+{% macro history(records) %}
+    {% set stage_names = {'reception': 'Recepción', 'visual': 'Inspección visual', 'release': 'Liberación a QC'} %}
+    {% if records %}
+    <ol class="history">
+        {% for record in records %}
+        <li>
+            <div class="history-line">
+                <strong>{{ stage_names[record.stage] }}</strong>
+                {% if record.stage == 'release' %}
+                <span class="badge released">Liberada a QC</span>
+                {% else %}
+                {{ outcome(record) }}
+                {% endif %}
+            </div>
+            <p class="metadata">{{ record.operator }} · <time datetime="{{ record.created_at.isoformat() }}">{{ record.created_at | local_time }}</time></p>
+            {% if record.evidence_ref %}<p>Evidencia <span class="identifier">{{ record.evidence_ref }}</span></p>{% endif %}
+            {% if record.notes %}<p class="notes">{{ record.notes }}</p>{% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">Todavía no hay inspecciones registradas.</p>
+    {% endif %}
+{% endmacro %}

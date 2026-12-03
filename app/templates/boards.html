@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "components.html" import board_table with context %}
+{% block title %}Placas · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<header class="page-heading heading-action">
+    <div><h1>Placas</h1><p>Consulta por número de serie, variante y estado de QA.</p></div>
+    <a class="button secondary" href="{{ url_for('lots') }}">Abrir lotes</a>
+</header>
+<section class="panel">
+    <form class="filters" action="{{ url_for('boards') }}" method="get">
+        <label>Número de serie<input type="search" name="q" maxlength="64" value="{{ q }}"></label>
+        <label>Variante
+            <select name="variant">
+                <option value="">Todas las variantes</option>
+                {% for code, label in variants.items() %}
+                <option value="{{ code }}"{% if variant == code %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button type="submit" class="secondary">Buscar</button>
+    </form>
+    {{ board_table(boards) }}
+</section>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "components.html" import outcome, form_start, operator with context %}
+{% block title %}Lotes · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Lotes</h1><p>Registro de recepción y documentación por lote.</p></header>
+<div class="detail-grid">
+    <section class="panel">
+        <form class="filters" action="{{ url_for('lots') }}" method="get">
+            <label>Buscar lote o proveedor<input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Referencia o proveedor"></label>
+            <button type="submit" class="secondary">Buscar</button>
+        </form>
+        {% if lots %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Lote</th><th scope="col">Proveedor</th><th scope="col">Fecha de llegada</th><th scope="col">Recepción</th></tr></thead>
+                <tbody>
+                    {% for lot in lots %}
+                    <tr>
+                        <th scope="row"><a class="identifier" href="{{ url_for('lot_detail', lot_id=lot.id) }}">{{ lot.reference }}</a></th>
+                        <td>{{ lot.supplier }}</td>
+                        <td><time datetime="{{ lot.received_on.isoformat() }}">{{ lot.received_on.strftime('%d/%m/%Y') }}</time></td>
+                        <td>{{ outcome(latest(lot, 'reception')) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="empty">No hay lotes para mostrar.</p>
+        {% endif %}
+    </section>
+    <section class="panel" id="alta">
+        <header class="panel-heading"><h2>Registrar lote</h2></header>
+        {% call form_start(url_for('create_lot')) %}
+            <label>Referencia<input name="reference" maxlength="64" required placeholder="LOTE-001"></label>
+            <label>Proveedor<input name="supplier" maxlength="100" required></label>
+            <div class="field-pair">
+                <label>Fecha de llegada<input type="date" name="received_on" value="{{ today.isoformat() }}" required></label>
+                <label>Cantidad recibida<input type="number" name="quantity" min="1" max="100000" required></label>
+            </div>
+            {{ operator() }}
+            <button type="submit">Guardar lote</button>
+        {% endcall %}
+    </section>
+</div>
+{% endblock %}

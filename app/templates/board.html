@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "components.html" import form_start, history, inspection, operator, outcome, state with context %}
+{% block title %}{{ board.serial }} · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{{ url_for('boards') }}">Placas</a><span>{{ board.serial }}</span></div>
+<header class="page-heading heading-action">
+    <div><h1>{{ board.serial }}</h1><p>{{ variants[board.variant] }} · Revisión {{ board.revision }}</p></div>
+    {{ state(board) }}
+</header>
+<dl class="record-summary">
+    <div><dt>Lote</dt><dd><a href="{{ url_for('lot_detail', lot_id=board.lot_id) }}">{{ board.lot.reference }}</a></dd></div>
+    <div><dt>Recepción del lote</dt><dd>{{ outcome(reception) }}</dd></div>
+    <div><dt>Inspección visual</dt><dd>{{ outcome(visual) }}</dd></div>
+    <div><dt>Registrada por</dt><dd>{{ board.registered_by }}</dd></div>
+</dl>
+<div class="detail-grid">
+    <section class="panel">
+        <header class="panel-heading"><h2>Historial de QA</h2></header>
+        {{ history(board.qa_records) }}
+    </section>
+    <div class="stack">
+        {% set release_panel %}
+        <section class="panel">
+            <header class="panel-heading"><h2>Liberación a QC</h2></header>
+            {% if release %}
+            <p class="panel-body">Liberada por <strong>{{ release.operator }}</strong> el
+                <time datetime="{{ release.created_at.isoformat() }}">{{ release.created_at | local_time }}</time>.</p>
+            {% elif ready %}
+            {% call form_start(url_for('release_board', board_id=board.id)) %}
+                {{ operator() }}
+                <label>Notas<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+                <button type="submit">Registrar liberación</button>
+            {% endcall %}
+            {% else %}
+            <p class="panel-body">Se habilita cuando se aprueban la recepción del lote y la inspección visual de la placa.</p>
+            {% endif %}
+        </section>
+        {% endset %}
+        {% if ready or release %}{{ release_panel }}{% endif %}
+        {% if not release %}
+        <section class="panel">
+            <header class="panel-heading"><h2>Inspección visual</h2></header>
+            {% if can_inspect %}
+            {{ inspection(url_for('inspect_board', board_id=board.id), 'Referencia fotográfica', 'Identificador o ruta de la foto') }}
+            {% else %}
+            <p class="panel-body">Se habilita cuando se aprueba la recepción del lote.</p>
+            {% endif %}
+        </section>
+        {% endif %}
+        {% if not ready and not release %}{{ release_panel }}{% endif %}
+    </div>
+</div>
+{% endblock %}

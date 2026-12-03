@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}DAPHNE Mezzanine QA/QC{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
+</head>
+<body>
+    <a class="skip" href="#main">Ir al contenido</a>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="{{ url_for('dashboard') }}">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <span>DAPHNE<small>MEZZANINE QA/QC</small></span>
+            </a>
+            <nav aria-label="Principal">
+                {% for name, label in [('dashboard', 'Resumen'), ('lots', 'Lotes'), ('boards', 'Placas')] %}
+                <a href="{{ url_for(name) }}"{% if active == name %} aria-current="page"{% endif %}>{{ label }}</a>
+                {% endfor %}
+            </nav>
+            <div class="station"><span>{{ site_name }}</span><small>{{ site_code }}</small></div>
+        </div>
+    </header>
+    <main id="main" class="shell">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

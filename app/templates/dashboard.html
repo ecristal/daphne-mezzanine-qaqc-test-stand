@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "components.html" import board_table with context %}
+{% block title %}Resumen · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<header class="page-heading heading-action">
+    <div>
+        <h1>Resumen de QA/QC</h1>
+        <p>Seguimiento de lotes, placas e inspecciones de la sede.</p>
+    </div>
+    <a class="button" href="{{ url_for('lots') }}#alta">Registrar lote</a>
+</header>
+
+<dl class="stats" aria-label="Estado de la sede">
+    <div class="stat"><dt>Lotes recibidos</dt><dd>{{ lot_count }}</dd></div>
+    <div class="stat"><dt>Placas registradas</dt><dd>{{ board_count }}</dd></div>
+    <div class="stat positive"><dt>Liberadas a QC</dt><dd>{{ released_count }}</dd></div>
+    <div class="stat"><dt>Eventos pendientes de envío</dt><dd>{{ pending_count }}</dd></div>
+</dl>
+
+<div class="dashboard-grid">
+    <section class="panel">
+        <header class="panel-heading heading-action">
+            <h2>Placas recientes</h2>
+            <a class="text-action" href="{{ url_for('boards') }}">Ver todas</a>
+        </header>
+        {{ board_table(recent) }}
+    </section>
+    <aside class="panel">
+        <header class="panel-heading"><h2>Flujo de QA</h2></header>
+        <ul class="workflow">
+            <li><a href="{{ url_for('lots') }}">Recepción de lotes</a><p>Documentación del proveedor y condición al recibir.</p></li>
+            <li><a href="{{ url_for('boards') }}">Inspección visual</a><p>Verificación por número de serie y evidencia fotográfica.</p></li>
+            <li><a href="{{ url_for('boards') }}">Liberación a QC</a><p>Registro del responsable tras aprobar recepción y visual.</p></li>
+        </ul>
+    </aside>
+</div>
+{% endblock %}
