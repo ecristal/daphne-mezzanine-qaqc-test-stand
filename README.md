@@ -39,7 +39,7 @@ La corrida del 3 de diciembre de 2026 a las 10:53:02 (Asunción, UTC−03:00) us
 | Túnel reabierto | HTTP 200 y confirmación del mensaje nuevo `534bfb9a-f6f2-4a2d-96c5-75cb9c717d4c` por la misma instancia del central. |
 | Cierre | Se verificó el cierre de los tres puertos y la eliminación del directorio temporal con las claves. |
 
-En PCELET27 se verificó el acceso SSH y el arranque del servicio temporal. En el intento desde Windows, la primera solicitud por el túnel recibió un reinicio de conexión. Se retiró el directorio temporal remoto. Queda pendiente el intercambio con PCELET27.
+En la prueba inicial desde Windows, la primera solicitud por el túnel a PCELET27 recibió un reinicio de conexión. El intercambio posterior desde AlmaLinux sobre WSL quedó validado en el [piloto v0.5.0](#piloto-verificado-en-pcelet27).
 
 ## Primera versión local del banco
 
@@ -92,15 +92,20 @@ Los operadores pueden adjuntar archivos de hasta 64 MiB a un lote, una placa o u
 
 El sincronizador envía primero los eventos. Luego transmite los archivos pendientes. El central confirma el archivo tras verificar el tamaño y el SHA-256 y guardar los metadatos. Una carga incompleta se descarta y se reintenta desde el principio. Si se pierde la confirmación, el archivo conserva su identificador y el central reconoce el reenvío. La copia de origen permanece descargable en la web de sede.
 
-### Preparación del piloto en PCELET27
+### Piloto verificado en PCELET27
 
 El lanzador [scripts/pcelet27_pilot.sh](scripts/pcelet27_pilot.sh) inicia un PostgreSQL 17 temporal con Podman sin privilegios y el servicio central en `127.0.0.1:8027`. Usa la imagen `docker.io/library/postgres:17` disponible en el servidor y Python 3.12. La base, las copias de evidencia y las credenciales de este entorno son descartables. El lanzador retira los recursos que crea al terminar.
 
-El 3 de diciembre de 2026 se ejecutó el lanzador en PCELET27. La prueba desde el propio servidor confirmó un alta ficticia, el reenvío del mismo evento y un archivo validado por SHA-256. Se verificó el retiro del entorno.
+El 3 de diciembre de 2026, a las 13:28 (Asunción, UTC−03:00), se ejecutó la prueba de `v0.5.0` con AlmaLinux sobre WSL como sede externa. El túnel reenviaba el puerto local `39509` hacia `127.0.0.1:8027` en PCELET27.
 
-Desde AlmaLinux sobre WSL, `ssh pcelet27 hostname -f` devuelve `pcelet27.mib.infn.it`. La prueba con `ssh -L` desde esa misma estación recibió `administratively prohibited` al abrir el canal hacia `127.0.0.1:8027`.
+| Fase | Resultado observado |
+| --- | --- |
+| Antes del corte | PCELET27 confirmó cinco eventos de un lote ficticio y un archivo de evidencia. |
+| Túnel cerrado | El central siguió disponible en PCELET27. La sede WSL registró otro lote y dejó cinco eventos y un archivo en cola. |
+| Túnel reabierto | Un nuevo proceso de sincronización envió los pendientes. El central confirmó los cinco eventos y el archivo, y mantuvo las confirmaciones originales al reenviar la liberación de la primera placa y su archivo. |
+| Verificación y cierre | Se comprobaron los SHA-256 de las dos copias en PCELET27, la disponibilidad de ambos originales en la sede y el retiro del entorno temporal remoto. |
 
-Para completar el hito se requiere habilitar el reenvío local hacia `127.0.0.1:8027` para la cuenta del piloto en PCELET27. Con el reenvío habilitado, prepara el JSON privado de las sedes y arranca el central en PCELET27.
+Para repetir el piloto, usa una cuenta autorizada para reenviar hacia `127.0.0.1:8027`. Prepara el JSON privado de las sedes y arranca el central en PCELET27.
 
 ```bash
 MEZZ_SYNC_SITES_FILE="$HOME/.config/daphne-pilot/sites.json" bash scripts/pcelet27_pilot.sh
@@ -113,7 +118,7 @@ ssh -NT -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes \
   -L 127.0.0.1:18027:127.0.0.1:8027 pcelet27
 ```
 
-En otra terminal, configura `MEZZ_CENTRAL_URL=http://127.0.0.1:18027` y la ruta al token privado de la sede. Usa una base de sede y un directorio de evidencia del piloto. Ejecuta `bash scripts/local.sh sync-watch`, registra un alta y un archivo ficticios y comprueba su confirmación. Cierra el túnel, registra un segundo alta con un archivo distinto y reinicia el sincronizador. Al reabrir el túnel deben confirmarse ambos envíos pendientes, conservarse sus originales y coincidir el SHA-256 en el central. La etiqueta `v0.5.0` se crea tras verificar este recorrido desde WSL.
+En otra terminal, configura `MEZZ_CENTRAL_URL=http://127.0.0.1:18027` y la ruta al token privado de la sede. Usa una base de sede y un directorio de evidencia del piloto. Ejecuta `bash scripts/local.sh sync-watch`, registra un alta y un archivo ficticios y comprueba su confirmación. Cierra el túnel, registra una segunda alta con un archivo distinto y reinicia el sincronizador. Al reabrir el túnel deben confirmarse ambos envíos pendientes, conservarse sus originales y coincidir el SHA-256 en el central.
 
 ## Flujo de QA/QC de componentes
 
