@@ -9,6 +9,7 @@ pgdata="$pilot_home/postgres"
 export MEZZ_DB_SOCKET="$pilot_home/socket"
 export MEZZ_DB_PORT="${MEZZ_PG_PORT:-55451}"
 export MEZZ_TIMEZONE="${MEZZ_TIMEZONE:-America/Asuncion}"
+export MEZZ_DB_NAME="${MEZZ_DB_NAME:-daphne_mezz_pilot}"
 unset MEZZ_DATABASE_URL
 
 dependencies() {
@@ -34,6 +35,18 @@ require_initialized() {
     fi
 }
 
+create_database() {
+    local name="$1"
+    if [[ ! "$name" =~ ^[a-z][a-z0-9_]{0,62}$ ]]; then
+        printf '%s\n' 'Nombre inválido para la base del piloto.' >&2
+        exit 1
+    fi
+    if [[ $(psql -h "$MEZZ_DB_SOCKET" -p "$MEZZ_DB_PORT" -d postgres -Atc \
+        "SELECT 1 FROM pg_database WHERE datname = '$name'") != 1 ]]; then
+        createdb -h "$MEZZ_DB_SOCKET" -p "$MEZZ_DB_PORT" "$name"
+    fi
+}
+
 case "${1:-}" in
     init)
         command -v initdb >/dev/null || {
@@ -45,11 +58,30 @@ case "${1:-}" in
             initdb -D "$pgdata" --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --locale=C.UTF-8
         fi
         start_postgres
-        if [[ $(psql -h "$MEZZ_DB_SOCKET" -p "$MEZZ_DB_PORT" -d postgres -Atc \
-            "SELECT 1 FROM pg_database WHERE datname = 'daphne_mezz_pilot'") != 1 ]]; then
-            createdb -h "$MEZZ_DB_SOCKET" -p "$MEZZ_DB_PORT" daphne_mezz_pilot
-        fi
+        create_database "$MEZZ_DB_NAME"
         "$venv/bin/python" -m app.migrate
+        ;;
+    central-init|central-serve)
+        require_initialized
+        start_postgres
+        export MEZZ_DB_NAME="${MEZZ_CENTRAL_DB_NAME:-daphne_mezz_central}"
+        if [[ "$1" == central-init ]]; then
+            create_database "$MEZZ_DB_NAME"
+            "$venv/bin/python" -m app.central
+        else
+            exec "$venv/bin/python" -m uvicorn app.central:create_app --factory \
+                --host 127.0.0.1 --port "${MEZZ_CENTRAL_PORT:-8027}"
+        fi
+        ;;
+    sync-once)
+        require_initialized
+        start_postgres
+        "$venv/bin/python" -m app.sync
+        ;;
+    verify-sync)
+        require_initialized
+        start_postgres
+        "$venv/bin/python" -m unittest discover -s tests -p test_sync_pilot.py -v
         ;;
     demo)
         require_initialized
@@ -68,7 +100,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf '%s\n' 'Uso: bash scripts/local.sh {init|demo|serve|stop}' >&2
+        printf '%s\n' 'Uso: bash scripts/local.sh {init|demo|serve|central-init|central-serve|sync-once|verify-sync|stop}' >&2
         exit 2
         ;;
 esac

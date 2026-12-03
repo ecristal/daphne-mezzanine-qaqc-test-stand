@@ -124,3 +124,22 @@ class OutboxEvent(Base):
     payload = mapped_column(JSONB, nullable=False)
     created_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     sent_at = mapped_column(DateTime(timezone=True))
+
+
+class SyncReceipt(Base):
+    __tablename__ = "sync_receipts"
+    __table_args__ = (
+        UniqueConstraint("site_code", "entity_type", "entity_id", "sequence_no", name="uq_receipt_entity_sequence"),
+        CheckConstraint("entity_type IN ('lot', 'board')", name="ck_receipt_entity_type"),
+        CheckConstraint("sequence_no >= 1", name="ck_receipt_sequence"),
+    )
+
+    id = mapped_column(Uuid, primary_key=True)
+    site_code = mapped_column(ForeignKey("sites.code"), nullable=False)
+    entity_type = mapped_column(String(12), nullable=False)
+    entity_id = mapped_column(Uuid, nullable=False)
+    sequence_no = mapped_column(Integer, nullable=False)
+    event_type = mapped_column(String(32), nullable=False)
+    client_recorded_at = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    payload = mapped_column(JSONB, nullable=False)

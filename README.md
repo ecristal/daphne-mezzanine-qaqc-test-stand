@@ -75,6 +75,12 @@ Cada sede ejecutará la misma aplicación con su propia configuración y base Po
 
 `main` reúne hitos verificados. Cada entrega se registra en Git con commits centrados en el cambio y una etiqueta anotada `vX.Y.Z` cuando cumple su criterio de aceptación. Los números de las versiones futuras son objetivos del plan. Los datos locales, archivos de evidencia, claves, credenciales y volcados de base quedan en el entorno de ejecución.
 
+### Servicio central de prueba en WSL
+
+Ejecuta `bash scripts/local.sh init` para aplicar las migraciones a la base de sede. Para inicializar la base separada del central, define `MEZZ_SYNC_SITES_FILE` con la ruta a un JSON privado que vincule cada código de sede con su `name` y un `token` aleatorio y exclusivo. Usa `bash scripts/local.sh central-init` y luego `bash scripts/local.sh central-serve`. El central escucha en `127.0.0.1:8027` por defecto.
+
+Desde la sede, configura `MEZZ_CENTRAL_URL` con la dirección de loopback del central o del túnel y `MEZZ_SYNC_TOKEN_FILE` con la ruta al archivo privado que contiene el token de esa sede. El comando `bash scripts/local.sh sync-once` envía los eventos pendientes y registra la confirmación local tras recibirla. El central conserva la fecha de origen y su fecha de recepción. Para probar la recepción, el reenvío y el rechazo de escrituras entre sedes con bases temporales, ejecuta `bash scripts/local.sh verify-sync`.
+
 ## Flujo de QA/QC de componentes
 
 | Etapa | Registro y criterio de avance |

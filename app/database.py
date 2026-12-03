@@ -18,7 +18,7 @@ def create_database_engine():
     elif os.environ.get("MEZZ_DB_SOCKET"):
         url = URL.create(
             "postgresql+psycopg",
-            database=PILOT_DATABASE,
+            database=os.environ.get("MEZZ_DB_NAME", PILOT_DATABASE),
             query={"host": os.environ["MEZZ_DB_SOCKET"], "port": os.environ["MEZZ_DB_PORT"]},
         )
     else:

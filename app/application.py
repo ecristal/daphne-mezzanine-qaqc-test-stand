@@ -13,6 +13,7 @@ from . import qa
 from .database import SITE_CODE, create_database_engine
 from .models import Site
 from .templating import ROOT, render
+from .version import VERSION
 from .web import router
 
 
@@ -30,7 +31,7 @@ async def lifespan(app):
 
 
 def create_app():
-    app = FastAPI(title="DAPHNE Mezzanine QA/QC", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="DAPHNE Mezzanine QA/QC", version=VERSION, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     app.include_router(router)
