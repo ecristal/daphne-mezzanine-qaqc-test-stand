@@ -86,6 +86,12 @@ Desde la sede, configura `MEZZ_CENTRAL_URL` con la dirección de loopback del ce
 
 Para operar dos sedes en WSL, inicia cada web con su propio `MEZZ_SITE_CODE`, `MEZZ_SITE_NAME`, `MEZZ_DB_NAME` y `MEZZ_WEB_PORT`. Registra ambos códigos en el archivo de credenciales del central. Ejecuta `bash scripts/local.sh sync-watch` en cada sede con su token. Este proceso conserva la cola durante los cortes y reintenta cada cinco segundos. La vista **Placas** muestra el último listado recibido de otras instituciones. El central conserva la asignación del primer número de serie recibido y registra una incidencia y los eventos de la sede contendiente para revisión.
 
+### Archivos de evidencia
+
+Los operadores pueden adjuntar archivos de hasta 64 MiB a un lote, una placa o una entrada concreta del historial. Cada carga conserva el nombre, tamaño, SHA-256, fecha y vínculo al registro. El original se guarda bajo `MEZZ_PILOT_HOME/evidence`, con un directorio para cada sede y otro para el central. `MEZZ_EVIDENCE_DIR` permite asignar un directorio explícito a un proceso.
+
+El sincronizador envía primero los eventos. Luego transmite los archivos pendientes. El central confirma el archivo tras verificar el tamaño y el SHA-256 y guardar los metadatos. Una carga incompleta se descarta y se reintenta desde el principio. Si se pierde la confirmación, el archivo conserva su identificador y el central reconoce el reenvío. La copia de origen permanece descargable en la web de sede.
+
 ## Flujo de QA/QC de componentes
 
 | Etapa | Registro y criterio de avance |

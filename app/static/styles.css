@@ -94,6 +94,11 @@ tbody tr:hover { background: #f8faff; }
 .history li p { margin-top: .28rem; }
 .metadata, .help { color: var(--muted); font-size: .9rem; }
 .notes { white-space: pre-wrap; }
+.evidence-list { list-style: none; padding: 0 1.25rem; }
+.evidence-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; overflow-wrap: anywhere; }
+.evidence-add { padding: .5rem 0 0; }
+.evidence-add summary { cursor: pointer; color: var(--accent); }
+.evidence-add .evidence-form, .history .evidence-list { padding-left: 0; padding-right: 0; }
 
 .entry-form { display: grid; gap: .8rem; padding: 1.05rem 1.25rem 1.25rem; }
 .field-pair { display: grid; gap: .7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }

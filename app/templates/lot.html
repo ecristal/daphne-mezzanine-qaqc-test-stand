@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import board_table, form_start, history, inspection, outcome with context %}
+{% from "components.html" import board_table, evidence_files, form_start, history, inspection, outcome with context %}
 {% block title %}{{ lot.reference }} · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{{ url_for('lots') }}">Lotes</a><span>{{ lot.reference }}</span></div>
@@ -21,6 +21,10 @@
         <section class="panel">
             <header class="panel-heading"><h2>Historial de recepción</h2></header>
             {{ history(lot.qa_records) }}
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Archivos del lote</h2></header>
+            {{ evidence_files('lot', lot.id) }}
         </section>
     </div>
     {% if can_edit %}

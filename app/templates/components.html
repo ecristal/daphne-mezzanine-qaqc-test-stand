@@ -90,10 +90,38 @@
             <p class="metadata">{{ record.operator }} · <time datetime="{{ record.created_at.isoformat() }}">{{ record.created_at | local_time }}</time></p>
             {% if record.evidence_ref %}<p>Evidencia <span class="identifier">{{ record.evidence_ref }}</span></p>{% endif %}
             {% if record.notes %}<p class="notes">{{ record.notes }}</p>{% endif %}
+            {{ evidence_files('qa_record', record.id, true) }}
         </li>
         {% endfor %}
     </ol>
     {% else %}
     <p class="empty">Todavía no hay inspecciones registradas.</p>
+    {% endif %}
+{% endmacro %}
+
+{% macro evidence_files(subject_type, subject_id, compact=false) %}
+    {% set files = attachments.get((subject_type, subject_id), []) %}
+    {% if files %}
+    <ul class="evidence-list">
+        {% for file in files %}
+        <li>
+            <a href="{{ url_for('download_evidence', file_id=file.id) }}">{{ file.filename }}</a>
+            {% if file.confirmed_at %}<span class="badge released">Confirmado</span>
+            {% else %}<span class="badge pending">Pendiente de copia</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% elif not compact %}
+    <p class="empty">Todavía no hay archivos adjuntos.</p>
+    {% endif %}
+    {% if can_edit %}
+        {% if compact %}<details class="evidence-add"><summary>Adjuntar evidencia a esta etapa</summary>{% endif %}
+        <form class="entry-form evidence-form" method="post" enctype="multipart/form-data"
+              action="{{ url_for('upload_evidence', subject_type=subject_type, subject_id=subject_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Archivo de evidencia<input type="file" name="file" required></label>
+            <button type="submit">Guardar archivo</button>
+        </form>
+        {% if compact %}</details>{% endif %}
     {% endif %}
 {% endmacro %}

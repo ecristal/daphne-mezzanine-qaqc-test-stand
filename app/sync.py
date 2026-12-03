@@ -15,7 +15,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .database import SITE_CODE, create_database_engine
-from .models import OutboxEvent, RemoteBoard, RemoteSyncState
+from .evidence import EvidenceAck, EvidenceMetadata, blob_path, storage_root
+from .models import EvidenceFile, OutboxEvent, RemoteBoard, RemoteSyncState
 from .sync_contract import Acknowledgment, BoardSnapshot, Secret, SiteCode, SyncEvent
 
 
@@ -72,6 +73,24 @@ class CentralClient:
             return BoardSnapshot.model_validate_json(self.request("GET", "/sync/v1/boards"))
         except ValidationError:
             raise SyncError("El central devolvió un listado inválido.") from None
+
+    def send_evidence(self, metadata, path):
+        try:
+            with path.open("rb") as handle:
+                if os.fstat(handle.fileno()).st_size != metadata.size_bytes:
+                    raise SyncError("El tamaño del archivo local cambió después de la carga.")
+                result = self.request("PUT", f"/sync/v1/evidence/{metadata.id}", handle, {
+                    "Content-Type": "application/octet-stream", "Content-Length": str(metadata.size_bytes),
+                    "X-Mezz-Evidence": metadata.header(),
+                })
+            acknowledgment = EvidenceAck.model_validate_json(result)
+        except OSError:
+            raise SyncError("No se pudo leer el archivo de evidencia local.") from None
+        except ValidationError:
+            raise SyncError("El central devolvió una confirmación de evidencia inválida.") from None
+        if acknowledgment.id != metadata.id or acknowledgment.sha256 != metadata.sha256:
+            raise SyncError("La confirmación no corresponde al archivo enviado.")
+        return acknowledgment
 
 
 def configured_client():
@@ -137,6 +156,23 @@ def synchronize(engine, client, site=SITE_CODE):
     return sent, remote
 
 
+def transfer_evidence(engine, client, site=SITE_CODE, root=None):
+    root = storage_root() if root is None else root
+    with Session(engine) as db:
+        pending = [EvidenceMetadata.from_row(row) for row in db.scalars(select(EvidenceFile).where(
+            EvidenceFile.site_code == site, EvidenceFile.confirmed_at.is_(None),
+        ).order_by(EvidenceFile.created_at, EvidenceFile.id))]
+    confirmed = 0
+    for metadata in pending:
+        acknowledgment = client.send_evidence(metadata, blob_path(root, metadata.id))
+        with engine.begin() as conn:
+            result = conn.execute(update(EvidenceFile).where(
+                EvidenceFile.id == metadata.id, EvidenceFile.site_code == site, EvidenceFile.confirmed_at.is_(None),
+            ).values(confirmed_at=acknowledgment.confirmed_at))
+            confirmed += result.rowcount
+    return confirmed
+
+
 def main():
     parser = argparse.ArgumentParser(description="Sincronización de la sede")
     parser.add_argument("--watch", action="store_true", help="Reintentar automáticamente")
@@ -152,8 +188,10 @@ def main():
         while True:
             try:
                 sent, remote = synchronize(engine, client)
-                if sent or last_issue or last_remote != remote or not options.watch:
-                    print(f"Eventos confirmados: {sent} · Placas de otras sedes: {remote}", flush=True)
+                files = transfer_evidence(engine, client)
+                if sent or files or last_issue or last_remote != remote or not options.watch:
+                    print(f"Eventos confirmados: {sent} · Placas de otras sedes: {remote} · Archivos confirmados: {files}",
+                          flush=True)
                 last_issue, last_remote = None, remote
             except SyncError as exc:
                 if not options.watch:

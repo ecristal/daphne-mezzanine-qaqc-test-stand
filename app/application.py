@@ -12,6 +12,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 from . import qa
 from .auth import SignInRequired, router as auth_router
 from .database import SITE_CODE, create_database_engine
+from .evidence_web import router as evidence_router
 from .models import Site
 from .templating import ROOT, render
 from .version import VERSION
@@ -37,6 +38,7 @@ def create_app():
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     app.include_router(auth_router)
     app.include_router(router)
+    app.include_router(evidence_router)
 
     @app.exception_handler(SignInRequired)
     async def sign_in_required(request: Request, error: SignInRequired):

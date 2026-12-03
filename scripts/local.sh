@@ -4,6 +4,7 @@ umask 077
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 pilot_home="${MEZZ_PILOT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/daphne-mezzanine-qaqc}"
+export MEZZ_PILOT_HOME="$pilot_home"
 venv="$pilot_home/venv-3.12"
 pgdata="$pilot_home/postgres"
 export MEZZ_DB_SOCKET="$pilot_home/socket"

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import form_start, history, inspection, outcome, state with context %}
+{% from "components.html" import evidence_files, form_start, history, inspection, outcome, state with context %}
 {% block title %}{{ board.serial }} · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{{ url_for('boards') }}">Placas</a><span>{{ board.serial }}</span></div>
@@ -15,10 +15,16 @@
     <div><dt>Registrada por</dt><dd>{{ board.registered_by }}</dd></div>
 </dl>
 <div class="detail-grid">
-    <section class="panel">
-        <header class="panel-heading"><h2>Historial de QA</h2></header>
-        {{ history(board.qa_records) }}
-    </section>
+    <div class="stack">
+        <section class="panel">
+            <header class="panel-heading"><h2>Historial de QA</h2></header>
+            {{ history(board.qa_records) }}
+        </section>
+        <section class="panel">
+            <header class="panel-heading"><h2>Archivos de la placa</h2></header>
+            {{ evidence_files('board', board.id) }}
+        </section>
+    </div>
     <div class="stack">
         {% set release_panel %}
         <section class="panel">

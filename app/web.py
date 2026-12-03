@@ -10,6 +10,7 @@ from starlette.responses import RedirectResponse
 from . import qa
 from .auth import authorized_operator, require_operator
 from .database import SITE_CODE, get_db
+from .evidence import subject_files
 from .forms import BoardForm, InspectionForm, LotForm, ReleaseForm
 from .models import Board, Lot, OutboxEvent, QaRecord, RemoteBoard, RemoteSyncState, VARIANTS
 from .templating import SITE_TIMEZONE, render, require_csrf
@@ -78,7 +79,11 @@ def create_lot(request: Request, form: Annotated[LotForm, Form()], db: Db):
 def lot_detail(lot_id: UUID, request: Request, db: Db):
     lot = qa.get_lot(db, SITE_CODE, lot_id)
     boards = db.scalars(board_table(local_boards().where(Board.lot_id == lot_id)).order_by(Board.serial)).all()
-    return render(request, "lot.html", active="lots", lot=lot, boards=boards, reception=qa.latest(lot, "reception"))
+    attachments = subject_files(db, SITE_CODE, [("lot", lot.id), *(("qa_record", row.id) for row in lot.qa_records)])
+    return render(
+        request, "lot.html", active="lots", lot=lot, boards=boards,
+        reception=qa.latest(lot, "reception"), attachments=attachments,
+    )
 
 
 @router.post("/qa/lots/{lot_id}/recepcion")
@@ -129,11 +134,12 @@ def board_detail(board_id: UUID, request: Request, db: Db):
         OutboxEvent.site_code == SITE_CODE, OutboxEvent.entity_type == "board",
         OutboxEvent.entity_id == board.id, OutboxEvent.central_status == "conflict",
     ).limit(1)) is not None
+    attachments = subject_files(db, SITE_CODE, [("board", board.id), *(("qa_record", row.id) for row in board.qa_records)])
     return render(
         request, "board.html", active="boards", board=board,
         reception=reception, visual=qa.latest(board, "visual"),
         release=qa.latest(board, "release"), ready=qa.release_ready(board),
-        can_inspect=qa.accepted(reception), conflict=conflict,
+        can_inspect=qa.accepted(reception), conflict=conflict, attachments=attachments,
     )
 
 

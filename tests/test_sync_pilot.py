@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import date
+import hashlib
 import http.client
 import json
 import os
@@ -25,9 +26,10 @@ from app import qa
 from app.auth import register_operator
 from app.central import initialize_central
 from app.database import create_database_engine
+from app.evidence import EvidenceMetadata, blob_path
 from app.migrate import migrate
-from app.models import Board, Lot, OutboxEvent, QaRecord, RemoteBoard, RemoteSyncState, SerialConflict, SyncReceipt
-from app.sync import CentralClient, SyncError, synchronize, transfer_events
+from app.models import Board, EvidenceFile, Lot, OutboxEvent, QaRecord, RemoteBoard, RemoteSyncState, SerialConflict, SyncReceipt
+from app.sync import CentralClient, SyncError, synchronize, transfer_evidence, transfer_events
 from app.sync_contract import SyncEvent
 
 
@@ -178,6 +180,22 @@ class StationBrowser:
         status, _ = self.request("/login", {"username": username, "password": password})
         if status != 303:
             raise RuntimeError(f"No se pudo iniciar sesión. HTTP {status}")
+
+    def upload(self, path, filename, content):
+        boundary = uuid4().hex
+        prefix = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"csrf_token\"\r\n\r\n{self.csrf}\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
+        )
+        return http_request(
+            self.port, path, method="POST",
+            body=prefix.encode() + content + f"\r\n--{boundary}--\r\n".encode(),
+            headers={
+                "Cookie": "; ".join(f"{key}={value}" for key, value in self.cookies.items()),
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
+        )
 
 
 @contextmanager
@@ -360,3 +378,89 @@ class SyncPilotTests(unittest.TestCase):
                 self.assertIn("Última consulta", page)
                 self.assertIn("Sede A", page)
                 self.assertEqual(viewer.request(f"/qa/boards/{contender}/visual", visual)[0], 403)
+
+    def test_evidence_interruption_checksum_and_replay(self):
+        password = secrets.token_urlsafe(24)
+        with (
+            temporary_database(self.base_url) as local,
+            temporary_database(self.base_url) as central,
+            tempfile.TemporaryDirectory() as workdir,
+            central_settings(central, workdir) as (env, tokens),
+        ):
+            local_files = Path(workdir) / "station-evidence"
+            central_files = Path(workdir) / "central-evidence"
+            migrate(local, SITE_A, "Sede A")
+            lot_id, board_id = create_board(local, SITE_A, "DEMO-ATTACH", release=True)
+            with Session(local) as db, db.begin():
+                register_operator(db, SITE_A, "operacion", "Operadora", "operator", password)
+                attempt_id = db.scalar(select(QaRecord.id).where(QaRecord.stage == "visual"))
+
+            payloads = {
+                "recepcion.txt": b"Documento ficticio del lote.\n",
+                "foto-demo.bin": b"Archivo ficticio de la placa.\n",
+                "onda-demo.csv": b"tiempo,amplitud\n0,0\n1,0.2\n" * 8000,
+            }
+            station_env = {
+                **database_env(local), "MEZZ_SITE_CODE": SITE_A, "MEZZ_EVIDENCE_DIR": str(local_files),
+            }
+            with serve("app.application:create_app", station_env) as web_port:
+                operator = StationBrowser(web_port)
+                operator.login("operacion", password)
+                for (kind, identifier), (name, data) in zip(
+                    [("lot", lot_id), ("board", board_id), ("qa_record", attempt_id)], payloads.items(),
+                ):
+                    status, reply = operator.upload(f"/qa/evidence/{kind}/{identifier}", name, data)
+                    self.assertEqual(status, 303, reply)
+                status, page = operator.request(f"/qa/boards/{board_id}")
+                self.assertEqual(status, 200)
+                self.assertIn("onda-demo.csv", page)
+                self.assertIn("Pendiente de copia", page)
+
+            with Session(local) as db:
+                records = [EvidenceMetadata.from_row(row) for row in db.scalars(select(EvidenceFile))]
+                stream = next(row for row in records if row.subject_type == "qa_record")
+                self.assertEqual(stream.subject_id, attempt_id)
+                self.assertEqual(len(records), 3)
+
+            with serve("app.central:create_app", {**env, "MEZZ_EVIDENCE_DIR": str(central_files)}) as port:
+                url = f"http://127.0.0.1:{port}"
+                client = CentralClient(url, tokens[SITE_A], SITE_A)
+                self.assertEqual(synchronize(local, client, SITE_A), (5, 0))
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    connection.putrequest("PUT", f"/sync/v1/evidence/{stream.id}")
+                    connection.putheader("Authorization", f"Bearer {tokens[SITE_A]}")
+                    connection.putheader("X-Mezz-Evidence", stream.header())
+                    connection.putheader("Content-Length", str(stream.size_bytes))
+                    connection.endheaders()
+                    connection.send(payloads[stream.filename][:32_768])
+                    wait_until(lambda: any(central_files.glob(".incoming-*")))
+                finally:
+                    connection.close()
+                wait_until(lambda: not list(central_files.iterdir()))
+                with Session(central) as db:
+                    self.assertIsNone(db.get(EvidenceFile, stream.id))
+
+                source = blob_path(local_files, stream.id)
+                wrong = stream.model_copy(update={"sha256": "0" * 64})
+                with self.assertRaisesRegex(SyncError, "422"):
+                    client.send_evidence(wrong, source)
+                unauthorized = CentralClient(url, tokens[SITE_B], SITE_B)
+                with self.assertRaisesRegex(SyncError, "403"):
+                    unauthorized.send_evidence(stream, source)
+                first_ack = client.send_evidence(stream, source)
+                self.assertEqual(client.send_evidence(stream, source), first_ack)
+                self.assertEqual(transfer_evidence(local, client, SITE_A, local_files), 3)
+                self.assertEqual(transfer_evidence(local, client, SITE_A, local_files), 0)
+
+            with Session(central) as db:
+                self.assertEqual(db.scalar(select(func.count()).select_from(EvidenceFile)), 3)
+                self.assertEqual(db.get(EvidenceFile, stream.id).subject_id, attempt_id)
+            with Session(local) as db:
+                self.assertTrue(all(db.get(EvidenceFile, meta.id).confirmed_at for meta in records))
+            self.assertEqual(len(list(central_files.iterdir())), 3)
+            for meta in records:
+                original = blob_path(local_files, meta.id).read_bytes()
+                copied = blob_path(central_files, meta.id).read_bytes()
+                self.assertEqual(copied, original)
+                self.assertEqual(hashlib.sha256(copied).hexdigest(), meta.sha256)

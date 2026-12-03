@@ -14,10 +14,13 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import ClientDisconnect
 
 from . import qa
 from .database import create_database_engine, get_db
+from .evidence import EvidenceAck, EvidenceMetadata, save_blob, staged_file, storage_root, subject_page
 from .migrate import migrate
 from .models import Board, Lot, QaRecord, SerialConflict, Site, SyncReceipt
 from .sync_contract import Acknowledgment, BoardSnapshot, BoardSummary, SiteCode, SiteCredential, SyncEvent
@@ -190,6 +193,15 @@ def snapshot_boards(db, site):
     return BoardSnapshot(snapshot_at=snapshot_at, boards=result)
 
 
+def confirm_evidence(db, site, metadata, staged, root):
+    db.execute(select(func.pg_advisory_xact_lock(CENTRAL_LOCK)))
+    subject_page(db, site, metadata.subject_type, metadata.subject_id, central=True)
+    row = save_blob(db, site, metadata, staged, root, central=True)
+    ack = EvidenceAck(id=row.id, sha256=row.sha256, confirmed_at=row.confirmed_at)
+    db.commit()
+    return ack
+
+
 @asynccontextmanager
 async def lifespan(app):
     app.state.credentials = load_credentials()
@@ -222,6 +234,26 @@ def create_app():
     @app.get("/sync/v1/boards", response_model=BoardSnapshot)
     def boards(db: Db, site: AuthenticatedSite):
         return snapshot_boards(db, site)
+
+    @app.put("/sync/v1/evidence/{file_id}", response_model=EvidenceAck)
+    async def upload_evidence(file_id: UUID, request: Request, db: Db, site: AuthenticatedSite):
+        try:
+            metadata = EvidenceMetadata.from_header(request.headers.get("X-Mezz-Evidence", ""))
+            length = int(request.headers.get("Content-Length", "0"))
+        except (ValueError, ValidationError):
+            raise HTTPException(422, "Metadatos de evidencia inválidos.") from None
+        if metadata.id != file_id or metadata.size_bytes != length:
+            raise HTTPException(422, "El identificador o el tamaño no coinciden con la evidencia.")
+        root = storage_root(central=True)
+        try:
+            with staged_file(root) as staged:
+                async for chunk in request.stream():
+                    staged.write(chunk)
+                return await run_in_threadpool(confirm_evidence, db, site, metadata, staged, root)
+        except ClientDisconnect:
+            raise HTTPException(400, "La carga se interrumpió.") from None
+        except qa.QaError as exc:
+            raise HTTPException(exc.status_code, str(exc)) from None
 
     return app
 

@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Boolean, CHAR, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text,
+    BigInteger, Boolean, CHAR, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text,
     UniqueConstraint, Uuid, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -202,3 +202,24 @@ class WebSession(Base):
     token_hash = mapped_column(CHAR(64), primary_key=True)
     operator_id = mapped_column(ForeignKey("operators.id"), nullable=False)
     expires_at = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class EvidenceFile(Base):
+    __tablename__ = "evidence_files"
+    __table_args__ = (
+        CheckConstraint("subject_type IN ('lot', 'board', 'qa_record')"),
+        CheckConstraint("size_bytes BETWEEN 1 AND 67108864"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'"),
+        Index("ix_evidence_subject", "site_code", "subject_type", "subject_id"),
+        Index("ix_evidence_pending", "site_code", "created_at", postgresql_where=text("confirmed_at IS NULL")),
+    )
+
+    id = mapped_column(Uuid, primary_key=True)
+    site_code = mapped_column(ForeignKey("sites.code"), nullable=False)
+    subject_type = mapped_column(String(12), nullable=False)
+    subject_id = mapped_column(Uuid, nullable=False)
+    filename = mapped_column(String(200), nullable=False)
+    size_bytes = mapped_column(BigInteger, nullable=False)
+    sha256 = mapped_column(String(64), nullable=False)
+    created_at = mapped_column(DateTime(timezone=True), nullable=False)
+    confirmed_at = mapped_column(DateTime(timezone=True))
