@@ -75,6 +75,7 @@ Cada sede ejecutará la misma aplicación con su propia configuración y base Po
 | `v0.4.0` | Carga local y copia de archivos de evidencia al central por separado. | Tras interrumpir una transferencia, se obtiene una copia íntegra por archivo validada por su suma de verificación. La sede conserva su original y el vínculo al intento. |
 | `v0.5.0` | Piloto con PCELET27 como central real y la estación AlmaLinux sobre WSL como primera sede externa. | El servicio de prueba confirma registros y archivos ficticios por el túnel SSH antes y después de un corte. Se comprueba la recuperación de la cola. |
 | `v0.6.0` | QC eléctrico con instrumentos emulados, historial de intentos, NCR y revisión final. | Se verifica el flujo de las tres variantes con resultados ficticios, incluidos el barrido por canal, la medida directa de tensión en HPK y una corrida de cinco placas con el mapeo correcto. |
+| `v0.8.0` | Diagnóstico de hardware en PCELET27 con el perfil `default` de DAPHNE-010 y el cliente de DMEM. | Se verifica una captura real por SpyBuffer con el Tektronix apagado y se comprueba la configuración de los límites del HD-Mezzanine de AFE4. La prueba bajo carga queda pendiente tras una alerta de 5 V. |
 
 `main` reúne hitos verificados. Cada entrega se registra en Git con commits centrados en el cambio y una etiqueta anotada `vX.Y.Z` cuando cumple su criterio de aceptación. Los números de las versiones futuras son objetivos del plan. Los datos locales, archivos de evidencia, claves, credenciales y volcados de base quedan en el entorno de ejecución.
 
@@ -136,6 +137,70 @@ Cada intento conserva por separado los CSV de ondas y de alimentación. La cola 
 Ejecuta `bash scripts/local.sh verify-qc` para comprobar los 40 canales, las medidas HPK, la repetición y el retrabajo, la recuperación tras un corte y los SHA-256 de las copias con bases temporales en WSL. Las pruebas anteriores se ejecutan con `bash scripts/local.sh verify-sync`.
 
 El 3 de diciembre de 2026 a las 14:31 (Asunción, UTC−03:00), se confirmó un intento FD1-HD desde WSL antes de cerrar el túnel real a PCELET27. Durante el corte se completó el QC de una FD2-VD HPK. Al reabrir el túnel, el sincronizador confirmó los pendientes y se verificó la consulta de ambos resultados desde otra sede. PCELET27 recibió 18 eventos y seis archivos ficticios. Los SHA-256 coincidieron con los originales y se retiró el central temporal.
+
+### Diagnóstico de hardware en PCELET27 en v0.8.0
+
+PCELET27 es la estación de adquisición de UNIMIB y alojará el servicio central de sincronización. El diagnóstico se ejecuta en PCELET27 con la cuenta de la estación. DAPHNE-010 responde en `193.206.157.36:40001`, ruta `mezz/0`. El Tektronix AFG3252, serial `C021179`, responde por VXI-11 en `172.29.253.2`, en la red local del banco.
+
+Usa el perfil de arranque `default` de DAPHNE-010, que en este banco corresponde a `self-trigger` y a `daphne.service`. Si la placa está en modo experimental, cambia el perfil en la propia DAPHNE-010 con el selector instalado.
+
+```bash
+cd ~/scripts
+sudo ./daphne-mode default
+```
+
+El [diagnóstico de banco](scripts/bench_diagnostic.py) reutiliza el cliente de DMEM `v0.40.0` para configurar y leer el front-end y capturar por SpyBuffer. Comprueba primero que responde el selector de disparo de SpyBuffer. La captura selecciona disparo por software y restituye la selección anterior si la cambió. Antes y después de configurar o adquirir se comprueba que ambos canales del Tektronix estén apagados.
+
+El perfil del Tektronix prepara una forma de decaimiento exponencial, 15 kHz, amplitud programada de 75 mVpp por canal, carga de 50 Ω y polaridad invertida en CH2. Para programarlo, el operador debe desconectar físicamente el BNC **Trigger Out** y confirmar esa condición al invocar el comando. El conector puede emitir una señal ligada al perfil de CH1. Las operaciones de DAPHNE consultan el generador y dejan su configuración intacta. [Manual de Tektronix AFG3000](https://download.tek.com/manual/071163106web_0.pdf#page=66)
+
+Con DMEM `v0.40.0` disponible en PCELET27, prepara un entorno Python 3.12 para el diagnóstico. La variable `DMEM_REF` apunta al repositorio de DMEM en PCELET27.
+
+```bash
+python3.12 -m venv "$HOME/.local/share/daphne-mezzanine-qaqc/bench-venv"
+source "$HOME/.local/share/daphne-mezzanine-qaqc/bench-venv/bin/activate"
+python -m pip install 'numpy>=1.26,<3' 'pyzmq>=25,<27' 'protobuf>=4.25,<7' python-vxi11==0.9
+```
+
+Consulta ambos equipos con `inspect-daphne` e `inspect-generator`. Usa un directorio de salida nuevo para cada operación. El diagnóstico conserva los parámetros, las lecturas y el estado de la operación en `diagnostic.json`.
+
+```bash
+python scripts/bench_diagnostic.py inspect-daphne --dmem-root "$DMEM_REF"
+python scripts/bench_diagnostic.py inspect-generator --generator-ip 172.29.253.2
+
+bench="$HOME/.local/share/daphne-mezzanine-qaqc/diagnostics/$(date -u +%Y%m%dT%H%M%SZ)"
+generator=(--generator-ip 172.29.253.2 --generator-serial C021179)
+
+python scripts/bench_diagnostic.py configure-daphne --apply "${generator[@]}" \
+    --dmem-root "$DMEM_REF" --output "$bench/configure-daphne"
+python scripts/bench_diagnostic.py capture --apply "${generator[@]}" \
+    --dmem-root "$DMEM_REF" --afe 0 --slot 1 --waveforms 8 --samples 1024 --output "$bench/capture-afe0-slot1"
+```
+
+El comando `configure-daphne` aplica el perfil nominal de front-end de DMEM a los cinco AFE. El ejemplo de `capture` adquiere CH4–CH7, correspondientes a AFE0, slot 1. Para programar el Tektronix con Trigger Out desconectado, ejecuta `configure-generator` con `--apply`, `--trigger-out-disconnected`, `"${generator[@]}"` y un directorio nuevo.
+
+Cada `channel_<N>.dat` contiene las cuentas ADC devueltas por SpyBuffer en enteros sin signo de 16 bits. El diagnóstico registra el orden de bytes, verifica el tamaño y el SHA-256, y conserva los archivos e informes como evidencia de puesta en marcha en la estación.
+
+La primera prueba del 3 de diciembre de 2026 se efectuó en el perfil experimental Raw DMA que estaba cargado entonces. Sus datos se conservan como evidencia de esa prueba. El modo operativo del banco es `default`. La aplicación del perfil del Tektronix queda pendiente de desconectar Trigger Out.
+
+El 3 de diciembre se confirmó en DAPHNE-010 el perfil `self-trigger`, firmware `0x0E8FAA9A` y `daphne.service` activo. Desde PCELET27 se aplicó el perfil nominal de DMEM y se capturaron por SpyBuffer ocho formas de onda de 1 024 muestras en cada canal CH4–CH7. Se verificaron por SHA-256 los cuatro archivos de 16 384 bytes. Ambas salidas del generador confirmaron OFF y el selector de disparo de DAPHNE volvió a su ajuste previo `all`.
+
+#### Monitor del HD-Mezzanine en AFE4
+
+Las lecturas de DMEM se dirigen al bloque AFE completo. En este banco el HD-Mezzanine está conectado a AFE4. `inspect-hdmezz` consulta las muestras del monitor y compara la configuración leída con el perfil nominal de DMEM. El perfil usa escalas de 200 mA en 5 V y CE, con umbrales de corte de 120 mA y 50 mA, respectivamente. El informe conserva las muestras en voltios, miliamperios y milivatios.
+
+```bash
+python scripts/bench_diagnostic.py inspect-hdmezz --dmem-root "$DMEM_REF" \
+    --afe 4 --output "$bench/hdmezz-afe4-lectura"
+```
+
+`test-hdmezz` parte con ambas líneas apagadas, las alertas libres y los límites nominales verificados. Comprueba el Tektronix, aplica y relee los límites mediante la secuencia de DMEM, mide con 5 V y CE activos y apaga ambas líneas al terminar. El informe conserva cada respuesta de configuración, las lecturas bajo carga y la confirmación del apagado.
+
+```bash
+python scripts/bench_diagnostic.py test-hdmezz --apply "${generator[@]}" \
+    --dmem-root "$DMEM_REF" --afe 4 --output "$bench/hdmezz-afe4-carga"
+```
+
+En la primera prueba de AFE4, DAPHNE confirmó la escritura y la lectura independiente de los dos límites nominales. Tras solicitar el encendido apareció una alerta de 5 V. El monitor indicó ambas líneas apagadas, con 0 V y sin una lectura estable bajo carga. El diagnóstico confirmó el apagado y conservó la alerta.
 
 ## Flujo de QA/QC de componentes
 
