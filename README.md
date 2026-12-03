@@ -92,6 +92,27 @@ Los operadores pueden adjuntar archivos de hasta 64 MiB a un lote, una placa o u
 
 El sincronizador envía primero los eventos. Luego transmite los archivos pendientes. El central confirma el archivo tras verificar el tamaño y el SHA-256 y guardar los metadatos. Una carga incompleta se descarta y se reintenta desde el principio. Si se pierde la confirmación, el archivo conserva su identificador y el central reconoce el reenvío. La copia de origen permanece descargable en la web de sede.
 
+### Preparación del piloto en PCELET27
+
+El lanzador [scripts/pcelet27_pilot.sh](scripts/pcelet27_pilot.sh) inicia un PostgreSQL 17 temporal con Podman sin privilegios y el servicio central en `127.0.0.1:8027`. Usa la imagen `docker.io/library/postgres:17` disponible en el servidor y Python 3.12. La base, las copias de evidencia y las credenciales de este entorno son descartables. El lanzador retira los recursos que crea al terminar.
+
+El 3 de diciembre de 2026 se ejecutó el lanzador en PCELET27. La prueba desde el propio servidor confirmó un alta ficticia, el reenvío del mismo evento y un archivo validado por SHA-256. Se verificó el retiro del entorno. El intento de reenvío SSH a `127.0.0.1:8027` recibió `administratively prohibited`. Desde AlmaLinux en WSL se verificó la huella de PCELET27 con el registro de confianza existente de Windows y la autenticación devolvió `Permission denied (publickey)`.
+
+Para completar el hito, la cuenta de piloto necesita admitir la clave pública de la estación WSL y el reenvío local autorizado hacia `127.0.0.1:8027`. Con esos accesos, prepara el JSON privado de las sedes y arranca el central en PCELET27.
+
+```bash
+MEZZ_SYNC_SITES_FILE="$HOME/.config/daphne-pilot/sites.json" bash scripts/pcelet27_pilot.sh
+```
+
+En AlmaLinux sobre WSL, abre el túnel con la cuenta autorizada y verifica el servicio desde la estación.
+
+```bash
+ssh -NT -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes \
+  -L 127.0.0.1:18027:127.0.0.1:8027 usuario@pcelet27.mib.infn.it
+```
+
+En otra terminal, configura `MEZZ_CENTRAL_URL=http://127.0.0.1:18027` y la ruta al token privado de la sede. Usa una base de sede y un directorio de evidencia del piloto. Ejecuta `bash scripts/local.sh sync-watch`, registra un alta y un archivo ficticios y comprueba su confirmación. Cierra el túnel, registra un segundo alta con un archivo distinto y reinicia el sincronizador. Al reabrir el túnel deben confirmarse ambos envíos pendientes, conservarse sus originales y coincidir el SHA-256 en el central. La etiqueta `v0.5.0` se crea tras verificar este recorrido desde WSL.
+
 ## Flujo de QA/QC de componentes
 
 | Etapa | Registro y criterio de avance |
