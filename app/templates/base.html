@@ -14,12 +14,22 @@
                 <span class="brand-mark" aria-hidden="true"></span>
                 <span>DAPHNE<small>MEZZANINE QA/QC</small></span>
             </a>
+            {% if actor %}
             <nav aria-label="Principal">
                 {% for name, label in [('dashboard', 'Resumen'), ('lots', 'Lotes'), ('boards', 'Placas')] %}
                 <a href="{{ url_for(name) }}"{% if active == name %} aria-current="page"{% endif %}>{{ label }}</a>
                 {% endfor %}
             </nav>
-            <div class="station"><span>{{ site_name }}</span><small>{{ site_code }}</small></div>
+            {% endif %}
+            <div class="station">
+                <span>{{ site_name }}</span><small>{{ site_code }}</small>
+                {% if actor %}
+                <form method="post" action="{{ url_for('logout') }}" class="logout">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="secondary">Salir · {{ actor.display_name }}</button>
+                </form>
+                {% endif %}
+            </div>
         </div>
     </header>
     <main id="main" class="shell">

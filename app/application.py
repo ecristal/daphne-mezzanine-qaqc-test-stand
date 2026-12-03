@@ -7,9 +7,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 
 from . import qa
+from .auth import SignInRequired, router as auth_router
 from .database import SITE_CODE, create_database_engine
 from .models import Site
 from .templating import ROOT, render
@@ -34,7 +35,12 @@ def create_app():
     app = FastAPI(title="DAPHNE Mezzanine QA/QC", version=VERSION, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+    app.include_router(auth_router)
     app.include_router(router)
+
+    @app.exception_handler(SignInRequired)
+    async def sign_in_required(request: Request, error: SignInRequired):
+        return RedirectResponse(request.url_for("login_page"), status_code=303)
 
     @app.exception_handler(qa.QaError)
     async def qa_error(request: Request, error: qa.QaError):
@@ -56,7 +62,7 @@ def create_app():
     async def invalid_form(request: Request, error: RequestValidationError):
         names = {
             "reference": "Referencia", "supplier": "Proveedor", "received_on": "Fecha de llegada",
-            "quantity": "Cantidad recibida", "operator": "Responsable", "serial": "Número de serie",
+            "quantity": "Cantidad recibida", "username": "Usuario", "password": "Contraseña", "serial": "Número de serie",
             "revision": "Revisión", "variant": "Variante", "notes": "Notas", "result": "Resultado",
             "evidence_ref": "Referencia de evidencia", "csrf_token": "Formulario",
         }

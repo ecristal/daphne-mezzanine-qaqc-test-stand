@@ -45,7 +45,7 @@ En PCELET27 se verificó el acceso SSH y el arranque del servicio temporal. En e
 
 La aplicación de sede usa FastAPI, Jinja2, SQLAlchemy y PostgreSQL. Permite registrar un lote recibido y sus placas, buscar por serie o variante, registrar la documentación de recepción y la referencia fotográfica de la inspección visual, y liberar una placa a QC. La inspección visual requiere una recepción aprobada. Para liberar una placa, ambas etapas deben estar aprobadas.
 
-Las decisiones de QA agregan una entrada al historial con el responsable declarado, la fecha, el resultado y la evidencia de referencia. Las altas y las decisiones de QA guardan un evento de envío en la misma transacción. El resumen muestra cuántos eventos están pendientes. Esta versión de sede es para el piloto local. La identidad de los responsables, la carga de archivos, la sincronización con el central y las pruebas eléctricas son etapas posteriores.
+Las decisiones de QA agregan una entrada al historial con el responsable, la fecha, el resultado y la evidencia de referencia. Las altas y las decisiones de QA guardan un evento de envío en la misma transacción. El resumen muestra cuántos eventos están pendientes.
 
 ### Ejecutar en AlmaLinux 9 sobre WSL
 
@@ -53,10 +53,13 @@ Se requiere Python 3.12 con `venv` y el paquete `postgresql-server`. Desde AlmaL
 
 ```bash
 bash scripts/local.sh init
+bash scripts/local.sh operator revision --name 'Responsable de QA' --role reviewer
 bash scripts/local.sh serve
 ```
 
 La aplicación estará en [127.0.0.1:8000](http://127.0.0.1:8000). Para cargar ejemplos ficticios, ejecuta `bash scripts/local.sh demo`. Los lotes y números de serie de ejemplo tienen el prefijo `DEMO-`. Detén la web con Ctrl+C y el PostgreSQL del piloto con `bash scripts/local.sh stop`.
+
+El comando de alta de cuentas solicita la contraseña de forma interactiva. El rol `viewer` consulta, `operator` registra altas e inspecciones y `reviewer` también puede liberar placas a QC. El historial nuevo registra el usuario autenticado en la estación.
 
 El directorio del piloto es `${XDG_DATA_HOME:-$HOME/.local/share}/daphne-mezzanine-qaqc` y se puede elegir otro mediante `MEZZ_PILOT_HOME`. PostgreSQL escucha en un socket Unix privado y la web en la interfaz local. El comando `init` aplica las migraciones numeradas en [db/migrations](db/migrations/) y registra el hash de cada una en `schema_migrations`. El arranque de la web solo lee el esquema existente.
 
@@ -80,6 +83,8 @@ Cada sede ejecutará la misma aplicación con su propia configuración y base Po
 Ejecuta `bash scripts/local.sh init` para aplicar las migraciones a la base de sede. Para inicializar la base separada del central, define `MEZZ_SYNC_SITES_FILE` con la ruta a un JSON privado que vincule cada código de sede con su `name` y un `token` aleatorio y exclusivo. Usa `bash scripts/local.sh central-init` y luego `bash scripts/local.sh central-serve`. El central escucha en `127.0.0.1:8027` por defecto.
 
 Desde la sede, configura `MEZZ_CENTRAL_URL` con la dirección de loopback del central o del túnel y `MEZZ_SYNC_TOKEN_FILE` con la ruta al archivo privado que contiene el token de esa sede. El comando `bash scripts/local.sh sync-once` envía los eventos pendientes y registra la confirmación local tras recibirla. El central conserva la fecha de origen y su fecha de recepción. Para probar la recepción, el reenvío y el rechazo de escrituras entre sedes con bases temporales, ejecuta `bash scripts/local.sh verify-sync`.
+
+Para operar dos sedes en WSL, inicia cada web con su propio `MEZZ_SITE_CODE`, `MEZZ_SITE_NAME`, `MEZZ_DB_NAME` y `MEZZ_WEB_PORT`. Registra ambos códigos en el archivo de credenciales del central. Ejecuta `bash scripts/local.sh sync-watch` en cada sede con su token. Este proceso conserva la cola durante los cortes y reintenta cada cinco segundos. La vista **Placas** muestra el último listado recibido de otras instituciones. El central conserva la asignación del primer número de serie recibido y registra una incidencia y los eventos de la sede contendiente para revisión.
 
 ## Flujo de QA/QC de componentes
 

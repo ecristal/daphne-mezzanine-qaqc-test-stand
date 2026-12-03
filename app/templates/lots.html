@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% from "components.html" import outcome, form_start, operator with context %}
+{% from "components.html" import outcome, form_start with context %}
 {% block title %}Lotes · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <header class="page-heading"><h1>Lotes</h1><p>Registro de recepción y documentación por lote.</p></header>
-<div class="detail-grid">
+<div class="{{ 'detail-grid' if can_edit else 'stack' }}">
     <section class="panel">
         <form class="filters" action="{{ url_for('lots') }}" method="get">
             <label>Buscar lote o proveedor<input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Referencia o proveedor"></label>
@@ -29,6 +29,7 @@
         <p class="empty">No hay lotes para mostrar.</p>
         {% endif %}
     </section>
+    {% if can_edit %}
     <section class="panel" id="alta">
         <header class="panel-heading"><h2>Registrar lote</h2></header>
         {% call form_start(url_for('create_lot')) %}
@@ -38,9 +39,9 @@
                 <label>Fecha de llegada<input type="date" name="received_on" value="{{ today.isoformat() }}" required></label>
                 <label>Cantidad recibida<input type="number" name="quantity" min="1" max="100000" required></label>
             </div>
-            {{ operator() }}
             <button type="submit">Guardar lote</button>
         {% endcall %}
     </section>
+    {% endif %}
 </div>
 {% endblock %}

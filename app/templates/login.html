@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "components.html" import form_start with context %}
+{% block title %}Ingresar · DAPHNE Mezzanine QA/QC{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Acceso a la sede</h1></header>
+<section class="panel login-panel" aria-label="Acceso a la sede">
+    {% call form_start(url_for('login')) %}
+        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+        <label>Usuario<input name="username" autocomplete="username" maxlength="32" required></label>
+        <label>Contraseña<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
+        <button type="submit">Ingresar</button>
+    {% endcall %}
+</section>
+{% endblock %}

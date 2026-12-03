@@ -37,6 +37,11 @@ h2 { font-size: 1.18rem; line-height: 1.25; letter-spacing: -.015em; }
 .topbar nav a:hover, .topbar nav a[aria-current] { color: white; background: #1c3456; border-bottom-color: #9cbdff; }
 .station { margin-left: auto; text-align: right; white-space: nowrap; font-size: .9rem; font-weight: 650; }
 .station small { letter-spacing: .06em; }
+.logout { margin: .2rem 0; }
+.logout button { font-size: .85rem; padding: .15rem .5rem; min-height: 1.65rem; }
+.login-panel { max-width: 25rem; }
+.conflict-notice { background: #ffefd7; color: #774600; padding: .7rem 1rem; border-radius: 7px; margin-bottom: 1rem; }
+.other-sites { margin-top: 1.25rem; }
 
 .shell { max-width: 90rem; padding: 2.6rem 2.25rem 4rem; margin: auto; }
 .page-heading { margin-bottom: 1.65rem; }

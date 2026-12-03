@@ -1,7 +1,7 @@
 """Loopback HTTP service for the central QA/QC database."""
 
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 import os
 from pathlib import Path
 import secrets
@@ -10,16 +10,17 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import qa
 from .database import create_database_engine, get_db
 from .migrate import migrate
-from .models import Board, Lot, QaRecord, Site, SyncReceipt
-from .sync_contract import Acknowledgment, SiteCode, SiteCredential, SyncEvent
+from .models import Board, Lot, QaRecord, SerialConflict, Site, SyncReceipt
+from .sync_contract import Acknowledgment, BoardSnapshot, BoardSummary, SiteCode, SiteCredential, SyncEvent
 from .version import VERSION
 
 
@@ -53,11 +54,17 @@ def initialize_central():
         engine.dispose()
 
 
-def require_site(request: Request, authorization: Annotated[str, Header()] = ""):
+def require_site(
+    request: Request,
+    authorization: Annotated[str, Header()] = "",
+    x_mezz_site: Annotated[str, Header()] = "",
+):
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() == "bearer" and token.isascii() and 32 <= len(token) <= 128:
         for code, credential in request.app.state.credentials.items():
             if secrets.compare_digest(credential.token, token):
+                if x_mezz_site and x_mezz_site != code:
+                    raise HTTPException(403, "La credencial no corresponde a la sede configurada.")
                 return code
     raise HTTPException(401, "Credencial de sede inválida.", headers={"WWW-Authenticate": "Bearer"})
 
@@ -82,21 +89,37 @@ def project_event(db, site, event):
             supplier=values["supplier"], received_on=date.fromisoformat(values["received_on"]),
             quantity=values["quantity"], registered_by=values["operator"], created_at=event.recorded_at,
         ))
-        return
+        return "stored"
 
     lot = owned_lot(db, site, UUID(values["lot_id"]))
     if event.event_type == "board.registered":
+        if db.get(Board, event.entity_id) or db.get(SerialConflict, event.entity_id):
+            raise HTTPException(409, "El identificador de placa ya está en uso.")
+        assigned = db.scalar(select(Board).where(Board.serial == values["serial"]))
+        if assigned:
+            if assigned.lot.site_code == site:
+                raise HTTPException(409, "El número de serie ya pertenece a un lote de esta sede.")
+            db.add(SerialConflict(
+                contender_board_id=event.entity_id, contender_lot_id=lot.id,
+                assigned_board_id=assigned.id, serial=assigned.serial,
+            ))
+            return "conflict"
         db.add(Board(
             id=event.entity_id, lot_id=lot.id, serial=values["serial"], variant=values["variant"],
             revision=values["revision"], registered_by=values["operator"], created_at=event.recorded_at,
         ))
-        return
+        return "stored"
 
     board_id = event.entity_id if event.entity_type == "board" else None
     if board_id:
         board = db.get(Board, board_id)
         if board is None:
-            raise HTTPException(409, "Falta el alta de la placa en el central.")
+            conflict = db.get(SerialConflict, board_id)
+            if conflict is None:
+                raise HTTPException(409, "Falta el alta de la placa en el central.")
+            if conflict.contender_lot_id != lot.id:
+                raise HTTPException(403, "La incidencia pertenece a otro lote.")
+            return "conflict"
         if board.lot_id != lot.id:
             raise HTTPException(403, "La placa no pertenece al lote indicado.")
     db.add(QaRecord(
@@ -105,6 +128,7 @@ def project_event(db, site, event):
         result=values["result"], operator=values["operator"], evidence_ref=values["evidence_ref"],
         notes=values["notes"], created_at=event.recorded_at,
     ))
+    return "stored"
 
 
 def record_event(db, site, event):
@@ -118,7 +142,7 @@ def record_event(db, site, event):
                   previous.event_type, previous.client_recorded_at, previous.payload)
         if stored != incoming:
             raise HTTPException(409, "El identificador corresponde a un evento diferente.")
-        return Acknowledgment(id=previous.id, received_at=previous.received_at)
+        return Acknowledgment(id=previous.id, received_at=previous.received_at, status=previous.status)
 
     sequence = db.scalar(select(func.max(SyncReceipt.sequence_no)).where(
         SyncReceipt.site_code == site, SyncReceipt.entity_type == event.entity_type,
@@ -127,21 +151,43 @@ def record_event(db, site, event):
     if event.sequence_no != (sequence or 0) + 1:
         raise HTTPException(409, "Falta el evento anterior de esta entidad o la secuencia ya está registrada.")
 
-    project_event(db, site, event)
+    status = project_event(db, site, event)
     receipt = SyncReceipt(
         id=event.id, site_code=site, entity_type=event.entity_type, entity_id=event.entity_id,
         sequence_no=event.sequence_no, event_type=event.event_type, payload=event.payload,
-        client_recorded_at=event.recorded_at,
+        client_recorded_at=event.recorded_at, status=status,
     )
     db.add(receipt)
     try:
         db.flush()
-        acknowledgment = Acknowledgment(id=receipt.id, received_at=receipt.received_at)
+        acknowledgment = Acknowledgment(id=receipt.id, received_at=receipt.received_at, status=receipt.status)
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "El evento contraviene una restricción de integridad del central.") from None
     return acknowledgment
+
+
+def snapshot_boards(db, site):
+    db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+    snapshot_at = datetime.now(timezone.utc)
+    query = select(Board, Site).join(Board.lot).join(Site, Lot.site_code == Site.code).where(
+        Site.code != site
+    ).options(
+        selectinload(Board.qa_records), joinedload(Board.lot).selectinload(Lot.qa_records),
+    ).order_by(Board.serial)
+    result = []
+    for board, owner in db.execute(query):
+        reception = qa.latest(board.lot, "reception")
+        visual = qa.latest(board, "visual")
+        result.append(BoardSummary(
+            serial=board.serial, owner_code=owner.code, owner_name=owner.name,
+            variant=board.variant, revision=board.revision,
+            reception=reception.result if reception else "pending",
+            visual=visual.result if visual else "pending",
+            released=qa.latest(board, "release") is not None,
+        ))
+    return BoardSnapshot(snapshot_at=snapshot_at, boards=result)
 
 
 @asynccontextmanager
@@ -172,6 +218,10 @@ def create_app():
     @app.post("/sync/v1/events", response_model=Acknowledgment)
     def receive_event(event: SyncEvent, db: Db, site: AuthenticatedSite):
         return record_event(db, site, event)
+
+    @app.get("/sync/v1/boards", response_model=BoardSnapshot)
+    def boards(db: Db, site: AuthenticatedSite):
+        return snapshot_boards(db, site)
 
     return app
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import form_start, history, inspection, operator, outcome, state with context %}
+{% from "components.html" import form_start, history, inspection, outcome, state with context %}
 {% block title %}{{ board.serial }} · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{{ url_for('boards') }}">Placas</a><span>{{ board.serial }}</span></div>
@@ -7,6 +7,7 @@
     <div><h1>{{ board.serial }}</h1><p>{{ variants[board.variant] }} · Revisión {{ board.revision }}</p></div>
     {{ state(board) }}
 </header>
+{% if conflict %}<p class="conflict-notice" role="status">Número de serie en conciliación en el central.</p>{% endif %}
 <dl class="record-summary">
     <div><dt>Lote</dt><dd><a href="{{ url_for('lot_detail', lot_id=board.lot_id) }}">{{ board.lot.reference }}</a></dd></div>
     <div><dt>Recepción del lote</dt><dd>{{ outcome(reception) }}</dd></div>
@@ -25,19 +26,20 @@
             {% if release %}
             <p class="panel-body">Liberada por <strong>{{ release.operator }}</strong> el
                 <time datetime="{{ release.created_at.isoformat() }}">{{ release.created_at | local_time }}</time>.</p>
-            {% elif ready %}
+            {% elif ready and actor.role == 'reviewer' %}
             {% call form_start(url_for('release_board', board_id=board.id)) %}
-                {{ operator() }}
                 <label>Notas<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
                 <button type="submit">Registrar liberación</button>
             {% endcall %}
+            {% elif ready %}
+            <p class="panel-body">La liberación requiere una cuenta revisora.</p>
             {% else %}
             <p class="panel-body">Se habilita cuando se aprueban la recepción del lote y la inspección visual de la placa.</p>
             {% endif %}
         </section>
         {% endset %}
         {% if ready or release %}{{ release_panel }}{% endif %}
-        {% if not release %}
+        {% if not release and can_edit %}
         <section class="panel">
             <header class="panel-heading"><h2>Inspección visual</h2></header>
             {% if can_inspect %}

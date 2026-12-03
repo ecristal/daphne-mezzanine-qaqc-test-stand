@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "components.html" import board_table, form_start, history, inspection, operator, outcome with context %}
+{% from "components.html" import board_table, form_start, history, inspection, outcome with context %}
 {% block title %}{{ lot.reference }} · DAPHNE Mezzanine QA/QC{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{{ url_for('lots') }}">Lotes</a><span>{{ lot.reference }}</span></div>
@@ -12,7 +12,7 @@
     <div><dt>Placas registradas</dt><dd>{{ boards | length }} de {{ lot.quantity }} recibidas</dd></div>
     <div><dt>Registrado por</dt><dd>{{ lot.registered_by }}</dd></div>
 </dl>
-<div class="detail-grid">
+<div class="{{ 'detail-grid' if can_edit else 'stack' }}">
     <div class="stack">
         <section class="panel">
             <header class="panel-heading"><h2>Placas del lote</h2></header>
@@ -23,6 +23,7 @@
             {{ history(lot.qa_records) }}
         </section>
     </div>
+    {% if can_edit %}
     <div class="stack">
         <section class="panel">
             <header class="panel-heading"><h2>Inspección de recepción</h2></header>
@@ -39,10 +40,10 @@
                         {% for code, label in variants.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
                     </select>
                 </label>
-                {{ operator() }}
                 <button type="submit">Guardar placa</button>
             {% endcall %}
         </section>
     </div>
+    {% endif %}
 </div>
 {% endblock %}

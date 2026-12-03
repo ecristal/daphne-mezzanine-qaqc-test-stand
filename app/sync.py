@@ -1,19 +1,22 @@
 """Send the station's durable queue to the central service via loopback."""
 
+import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import http.client
 import os
 from pathlib import Path
+import time
 from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import case, select, update
+from sqlalchemy import case, delete, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .database import SITE_CODE, create_database_engine
-from .models import OutboxEvent
-from .sync_contract import Acknowledgment, Secret, SyncEvent
+from .models import OutboxEvent, RemoteBoard, RemoteSyncState
+from .sync_contract import Acknowledgment, BoardSnapshot, Secret, SiteCode, SyncEvent
 
 
 class SyncError(Exception):
@@ -24,6 +27,7 @@ class SyncError(Exception):
 class CentralClient:
     url: str
     token: str = field(repr=False)
+    site: str | None = None
 
     def __post_init__(self):
         endpoint = urlsplit(self.url)
@@ -31,13 +35,16 @@ class CentralClient:
                 or endpoint.username or endpoint.path not in ("", "/") or endpoint.query or endpoint.fragment):
             raise RuntimeError("La URL del central debe ser HTTP en la interfaz local del túnel.")
         TypeAdapter(Secret).validate_python(self.token)
+        if self.site is not None:
+            TypeAdapter(SiteCode).validate_python(self.site)
 
     def request(self, method, path, body=None, headers=None):
         endpoint = urlsplit(self.url)
         connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=5)
         try:
+            site_header = {"X-Mezz-Site": self.site} if self.site else {}
             connection.request(method, path, body, {
-                **(headers or {}), "Authorization": f"Bearer {self.token}",
+                **(headers or {}), **site_header, "Authorization": f"Bearer {self.token}",
             })
             response = connection.getresponse()
             if response.status != 200:
@@ -60,10 +67,18 @@ class CentralClient:
             raise SyncError("La confirmación corresponde a otro evento.")
         return acknowledgment
 
+    def snapshot(self):
+        try:
+            return BoardSnapshot.model_validate_json(self.request("GET", "/sync/v1/boards"))
+        except ValidationError:
+            raise SyncError("El central devolvió un listado inválido.") from None
+
 
 def configured_client():
     try:
-        return CentralClient(os.environ["MEZZ_CENTRAL_URL"], Path(os.environ["MEZZ_SYNC_TOKEN_FILE"]).read_text().strip())
+        return CentralClient(
+            os.environ["MEZZ_CENTRAL_URL"], Path(os.environ["MEZZ_SYNC_TOKEN_FILE"]).read_text().strip(), SITE_CODE,
+        )
     except (KeyError, OSError, ValidationError):
         raise RuntimeError("Define MEZZ_CENTRAL_URL y un MEZZ_SYNC_TOKEN_FILE válido.") from None
 
@@ -87,20 +102,70 @@ def transfer_events(engine, client, site=SITE_CODE):
             return sent
 
         for event in events:
-            client.send(event)
+            acknowledgment = client.send(event)
             with engine.begin() as conn:
                 result = conn.execute(update(OutboxEvent).where(
                     OutboxEvent.id == event.id, OutboxEvent.site_code == site, OutboxEvent.sent_at.is_(None),
-                ).values(sent_at=datetime.now(timezone.utc)))
+                ).values(sent_at=datetime.now(timezone.utc), central_status=acknowledgment.status))
                 sent += result.rowcount
 
 
+def refresh_boards(engine, client, site=SITE_CODE):
+    snapshot = client.snapshot()
+    received_at = datetime.now(timezone.utc)
+    with engine.begin() as conn:
+        updated = conn.execute(insert(RemoteSyncState).values(
+            consumer_site=site, snapshot_at=snapshot.snapshot_at, received_at=received_at,
+        ).on_conflict_do_update(
+            index_elements=[RemoteSyncState.consumer_site],
+            set_={"snapshot_at": snapshot.snapshot_at, "received_at": received_at},
+            where=RemoteSyncState.snapshot_at < snapshot.snapshot_at,
+        ))
+        if updated.rowcount:
+            conn.execute(delete(RemoteBoard).where(RemoteBoard.consumer_site == site))
+            if snapshot.boards:
+                conn.execute(insert(RemoteBoard), [
+                    {**board.model_dump(), "consumer_site": site, "received_at": received_at}
+                    for board in snapshot.boards
+                ])
+    return len(snapshot.boards)
+
+
+def synchronize(engine, client, site=SITE_CODE):
+    sent = transfer_events(engine, client, site)
+    remote = refresh_boards(engine, client, site)
+    return sent, remote
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Sincronización de la sede")
+    parser.add_argument("--watch", action="store_true", help="Reintentar automáticamente")
+    parser.add_argument("--interval", type=float, default=5)
+    options = parser.parse_args()
+    if not 0.1 <= options.interval <= 300:
+        parser.error("--interval debe estar entre 0.1 y 300 segundos")
     engine = create_database_engine()
     try:
-        print(f"Eventos confirmados: {transfer_events(engine, configured_client())}")
-    except SyncError as exc:
-        raise SystemExit(str(exc)) from None
+        client = configured_client()
+        last_issue = None
+        last_remote = None
+        while True:
+            try:
+                sent, remote = synchronize(engine, client)
+                if sent or last_issue or last_remote != remote or not options.watch:
+                    print(f"Eventos confirmados: {sent} · Placas de otras sedes: {remote}", flush=True)
+                last_issue, last_remote = None, remote
+            except SyncError as exc:
+                if not options.watch:
+                    raise SystemExit(str(exc)) from None
+                if str(exc) != last_issue:
+                    print(f"{exc} Se reintentará.", flush=True)
+                last_issue = str(exc)
+            if not options.watch:
+                return
+            time.sleep(options.interval)
+    except KeyboardInterrupt:
+        return
     finally:
         engine.dispose()
 

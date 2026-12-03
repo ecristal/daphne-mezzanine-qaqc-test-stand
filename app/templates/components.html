@@ -20,12 +20,6 @@
     </form>
 {% endmacro %}
 
-{% macro operator() %}
-    <label>Responsable
-        <input name="operator" required maxlength="80" autocomplete="name">
-    </label>
-{% endmacro %}
-
 {% macro inspection(action, evidence_label, hint) %}
     {% call form_start(action) %}
         <label>Resultado
@@ -38,7 +32,6 @@
         <label>{{ evidence_label }}
             <input name="evidence_ref" maxlength="200" placeholder="{{ hint }}">
         </label>
-        {{ operator() }}
         <label>Notas
             <textarea name="notes" rows="3" maxlength="2000"></textarea>
         </label>

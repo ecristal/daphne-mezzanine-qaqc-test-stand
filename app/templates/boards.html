@@ -21,4 +21,36 @@
     </form>
     {{ board_table(boards) }}
 </section>
+<section class="panel other-sites">
+    <header class="panel-heading heading-action">
+        <h2>Placas de otras sedes</h2>
+        {% if remote_state %}<span class="metadata">Última consulta · {{ remote_state.received_at | local_time }}</span>{% endif %}
+    </header>
+    {% if remote_boards %}
+    {% set outcomes = {'pending': 'Pendiente', 'accepted': 'Aprobada', 'observed': 'Con observaciones'} %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th scope="col">Número de serie</th><th scope="col">Sede</th><th scope="col">Variante</th><th scope="col">Recepción</th><th scope="col">Visual</th><th scope="col">Liberación</th></tr>
+            </thead>
+            <tbody>
+                {% for board in remote_boards %}
+                <tr>
+                    <th scope="row" class="identifier">{{ board.serial }}</th>
+                    <td>{{ board.owner_name }}</td>
+                    <td>{{ variants[board.variant] }} · {{ board.revision }}</td>
+                    <td>{{ outcomes[board.reception] }}</td>
+                    <td>{{ outcomes[board.visual] }}</td>
+                    <td>{{ 'Liberada a QC' if board.released else 'Pendiente' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% elif remote_state %}
+    <p class="empty">No hay placas de otras sedes para mostrar.</p>
+    {% else %}
+    <p class="empty">La sede todavía no ha recibido datos del central.</p>
+    {% endif %}
+</section>
 {% endblock %}

@@ -22,10 +22,12 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 def render(request, template, status_code=200, **context):
     cookie = request.cookies.get(CSRF_COOKIE, "")
     token = cookie if TOKEN_PATTERN.fullmatch(cookie) else secrets.token_urlsafe(32)
+    actor = getattr(request.state, "actor", None)
     response = TEMPLATES.TemplateResponse(
         request, template, {
             "site_code": SITE_CODE, "site_name": SITE_NAME, "variants": VARIANTS,
-            "csrf_token": token, "latest": qa.latest, "board_status": qa.board_status,
+            "csrf_token": token, "latest": qa.latest, "board_status": qa.board_status, "actor": actor,
+            "can_edit": actor is not None and actor.role != "viewer",
             **context,
         }, status_code=status_code,
     )

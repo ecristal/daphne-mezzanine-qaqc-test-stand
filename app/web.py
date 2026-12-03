@@ -8,13 +8,14 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from starlette.responses import RedirectResponse
 
 from . import qa
+from .auth import authorized_operator, require_operator
 from .database import SITE_CODE, get_db
 from .forms import BoardForm, InspectionForm, LotForm, ReleaseForm
-from .models import Board, Lot, OutboxEvent, QaRecord, VARIANTS
+from .models import Board, Lot, OutboxEvent, QaRecord, RemoteBoard, RemoteSyncState, VARIANTS
 from .templating import SITE_TIMEZONE, render, require_csrf
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_operator)])
 Db = Annotated[Session, Depends(get_db)]
 
 
@@ -66,7 +67,8 @@ def lots(request: Request, db: Db, q: str = ""):
 @router.post("/qa/lots")
 def create_lot(request: Request, form: Annotated[LotForm, Form()], db: Db):
     require_csrf(request, form.csrf_token)
-    lot = qa.register_lot(db, SITE_CODE, **form.model_dump(exclude={"csrf_token"}))
+    operator = authorized_operator(request)
+    lot = qa.register_lot(db, SITE_CODE, operator=operator, **form.model_dump(exclude={"csrf_token"}))
     lot_id = lot.id
     db.commit()
     return redirect(request, "lot_detail", lot_id=lot_id)
@@ -82,8 +84,9 @@ def lot_detail(lot_id: UUID, request: Request, db: Db):
 @router.post("/qa/lots/{lot_id}/recepcion")
 def receive_lot(lot_id: UUID, request: Request, form: Annotated[InspectionForm, Form()], db: Db):
     require_csrf(request, form.csrf_token)
+    operator = authorized_operator(request)
     lot = qa.get_lot(db, SITE_CODE, lot_id, locked=True)
-    qa.record_qa(db, lot, "reception", **form.model_dump(exclude={"csrf_token"}))
+    qa.record_qa(db, lot, "reception", operator=operator, **form.model_dump(exclude={"csrf_token"}))
     db.commit()
     return redirect(request, "lot_detail", lot_id=lot_id)
 
@@ -91,8 +94,9 @@ def receive_lot(lot_id: UUID, request: Request, form: Annotated[InspectionForm, 
 @router.post("/qa/lots/{lot_id}/placas")
 def create_board(lot_id: UUID, request: Request, form: Annotated[BoardForm, Form()], db: Db):
     require_csrf(request, form.csrf_token)
+    operator = authorized_operator(request)
     lot = qa.get_lot(db, SITE_CODE, lot_id)
-    board = qa.register_board(db, lot, **form.model_dump(exclude={"csrf_token"}))
+    board = qa.register_board(db, lot, operator=operator, **form.model_dump(exclude={"csrf_token"}))
     board_id = board.id
     db.commit()
     return redirect(request, "board_detail", board_id=board_id)
@@ -102,13 +106,18 @@ def create_board(lot_id: UUID, request: Request, form: Annotated[BoardForm, Form
 def boards(request: Request, db: Db, q: str = "", variant: str = ""):
     q = q.strip()[:64]
     query = local_boards()
+    remote = select(RemoteBoard).where(RemoteBoard.consumer_site == SITE_CODE)
     if q:
         query = query.where(Board.serial.icontains(q, autoescape=True))
+        remote = remote.where(RemoteBoard.serial.icontains(q, autoescape=True))
     if variant in VARIANTS:
         query = query.where(Board.variant == variant)
+        remote = remote.where(RemoteBoard.variant == variant)
     return render(
         request, "boards.html", active="boards", q=q, variant=variant,
         boards=db.scalars(board_table(query).order_by(Board.serial)).all(),
+        remote_boards=db.scalars(remote.order_by(RemoteBoard.serial)).all(),
+        remote_state=db.get(RemoteSyncState, SITE_CODE),
     )
 
 
@@ -116,18 +125,24 @@ def boards(request: Request, db: Db, q: str = "", variant: str = ""):
 def board_detail(board_id: UUID, request: Request, db: Db):
     board = qa.get_board(db, SITE_CODE, board_id)
     reception = qa.latest(board.lot, "reception")
+    conflict = db.scalar(select(OutboxEvent.id).where(
+        OutboxEvent.site_code == SITE_CODE, OutboxEvent.entity_type == "board",
+        OutboxEvent.entity_id == board.id, OutboxEvent.central_status == "conflict",
+    ).limit(1)) is not None
     return render(
         request, "board.html", active="boards", board=board,
         reception=reception, visual=qa.latest(board, "visual"),
-        release=qa.latest(board, "release"), ready=qa.release_ready(board), can_inspect=qa.accepted(reception),
+        release=qa.latest(board, "release"), ready=qa.release_ready(board),
+        can_inspect=qa.accepted(reception), conflict=conflict,
     )
 
 
 @router.post("/qa/boards/{board_id}/visual")
 def inspect_board(board_id: UUID, request: Request, form: Annotated[InspectionForm, Form()], db: Db):
     require_csrf(request, form.csrf_token)
+    operator = authorized_operator(request)
     board = qa.get_board(db, SITE_CODE, board_id, locked=True)
-    qa.record_qa(db, board, "visual", **form.model_dump(exclude={"csrf_token"}))
+    qa.record_qa(db, board, "visual", operator=operator, **form.model_dump(exclude={"csrf_token"}))
     db.commit()
     return redirect(request, "board_detail", board_id=board_id)
 
@@ -135,7 +150,8 @@ def inspect_board(board_id: UUID, request: Request, form: Annotated[InspectionFo
 @router.post("/qa/boards/{board_id}/liberacion")
 def release_board(board_id: UUID, request: Request, form: Annotated[ReleaseForm, Form()], db: Db):
     require_csrf(request, form.csrf_token)
+    operator = authorized_operator(request, release=True)
     board = qa.get_board(db, SITE_CODE, board_id, locked=True)
-    qa.record_qa(db, board, "release", result="accepted", **form.model_dump(exclude={"csrf_token"}))
+    qa.record_qa(db, board, "release", result="accepted", operator=operator, **form.model_dump(exclude={"csrf_token"}))
     db.commit()
     return redirect(request, "board_detail", board_id=board_id)

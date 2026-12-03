@@ -90,4 +90,20 @@ class SyncEvent(Message):
 class Acknowledgment(Message):
     id: UUID
     received_at: AwareDatetime
-    status: Literal["stored"] = "stored"
+    status: Literal["stored", "conflict"] = "stored"
+
+
+class BoardSummary(Message):
+    serial: Reference
+    owner_code: SiteCode
+    owner_name: str = Field(min_length=1, max_length=100)
+    variant: Literal["fd1-hd", "fd2-vd-fbk", "fd2-vd-hpk"]
+    revision: str = Field(min_length=1, max_length=32)
+    reception: Literal["pending", "accepted", "observed"]
+    visual: Literal["pending", "accepted", "observed"]
+    released: bool
+
+
+class BoardSnapshot(Message):
+    snapshot_at: AwareDatetime
+    boards: list[BoardSummary]

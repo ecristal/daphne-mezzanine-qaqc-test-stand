@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text,
+    Boolean, CHAR, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text,
     UniqueConstraint, Uuid, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -124,6 +124,7 @@ class OutboxEvent(Base):
     payload = mapped_column(JSONB, nullable=False)
     created_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     sent_at = mapped_column(DateTime(timezone=True))
+    central_status = mapped_column(String(12))
 
 
 class SyncReceipt(Base):
@@ -143,3 +144,61 @@ class SyncReceipt(Base):
     client_recorded_at = mapped_column(DateTime(timezone=True), nullable=False)
     received_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     payload = mapped_column(JSONB, nullable=False)
+    status = mapped_column(String(12), nullable=False, server_default="stored")
+
+
+class SerialConflict(Base):
+    __tablename__ = "serial_conflicts"
+
+    contender_board_id = mapped_column(Uuid, primary_key=True)
+    contender_lot_id = mapped_column(ForeignKey("lots.id"), nullable=False)
+    assigned_board_id = mapped_column(ForeignKey("boards.id"), nullable=False)
+    serial = mapped_column(String(64), nullable=False)
+    detected_at = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class RemoteBoard(Base):
+    __tablename__ = "remote_boards"
+
+    consumer_site = mapped_column(ForeignKey("sites.code"), primary_key=True)
+    serial = mapped_column(String(64), primary_key=True)
+    owner_code = mapped_column(String(32), nullable=False)
+    owner_name = mapped_column(String(100), nullable=False)
+    variant = mapped_column(String(16), nullable=False)
+    revision = mapped_column(String(32), nullable=False)
+    reception = mapped_column(String(12), nullable=False)
+    visual = mapped_column(String(12), nullable=False)
+    released = mapped_column(Boolean, nullable=False)
+    received_at = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RemoteSyncState(Base):
+    __tablename__ = "remote_sync_state"
+
+    consumer_site = mapped_column(ForeignKey("sites.code"), primary_key=True)
+    snapshot_at = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OperatorAccount(Base):
+    __tablename__ = "operators"
+    __table_args__ = (
+        UniqueConstraint("site_code", "username", name="uq_operator_site_username"),
+        CheckConstraint("role IN ('viewer', 'operator', 'reviewer')"),
+    )
+
+    id = mapped_column(Uuid, primary_key=True)
+    site_code = mapped_column(ForeignKey("sites.code"), nullable=False)
+    username = mapped_column(String(32), nullable=False)
+    display_name = mapped_column(String(80), nullable=False)
+    role = mapped_column(String(12), nullable=False)
+    password_hash = mapped_column(String(150), nullable=False)
+
+
+class WebSession(Base):
+    __tablename__ = "web_sessions"
+    __table_args__ = (Index("ix_web_sessions_expiry", "expires_at"),)
+
+    token_hash = mapped_column(CHAR(64), primary_key=True)
+    operator_id = mapped_column(ForeignKey("operators.id"), nullable=False)
+    expires_at = mapped_column(DateTime(timezone=True), nullable=False)

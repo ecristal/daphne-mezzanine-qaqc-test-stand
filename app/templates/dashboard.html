@@ -7,7 +7,7 @@
         <h1>Resumen de QA/QC</h1>
         <p>Seguimiento de lotes, placas e inspecciones de la sede.</p>
     </div>
-    <a class="button" href="{{ url_for('lots') }}#alta">Registrar lote</a>
+    {% if can_edit %}<a class="button" href="{{ url_for('lots') }}#alta">Registrar lote</a>{% endif %}
 </header>
 
 <dl class="stats" aria-label="Estado de la sede">

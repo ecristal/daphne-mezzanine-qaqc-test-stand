@@ -73,10 +73,18 @@ case "${1:-}" in
                 --host 127.0.0.1 --port "${MEZZ_CENTRAL_PORT:-8027}"
         fi
         ;;
-    sync-once)
+    sync-once|sync-watch)
         require_initialized
         start_postgres
+        if [[ "$1" == sync-watch ]]; then
+            exec "$venv/bin/python" -m app.sync --watch "${@:2}"
+        fi
         "$venv/bin/python" -m app.sync
+        ;;
+    operator)
+        require_initialized
+        start_postgres
+        "$venv/bin/python" -m app.auth "${@:2}"
         ;;
     verify-sync)
         require_initialized
@@ -100,7 +108,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf '%s\n' 'Uso: bash scripts/local.sh {init|demo|serve|central-init|central-serve|sync-once|verify-sync|stop}' >&2
+        printf '%s\n' 'Uso: bash scripts/local.sh {init|demo|serve|operator|central-init|central-serve|sync-once|sync-watch|verify-sync|stop}' >&2
         exit 2
         ;;
 esac
